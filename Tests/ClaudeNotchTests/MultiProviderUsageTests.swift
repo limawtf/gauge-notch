@@ -18,11 +18,11 @@ struct MultiProviderUsageTests {
     @Test("faixa mostra todos os providers acima de zero na ordem canonica")
     func activeProviders() {
         let result = activeCompactProviders([
-            provider(.gemini, pct: 9),
+            provider(.antigravity, pct: 9),
             provider(.claude, pct: 20),
             provider(.codex, pct: 63)
         ])
-        #expect(result.map(\.id) == [.claude, .codex, .gemini])
+        #expect(result.map(\.id) == [.claude, .codex, .antigravity])
     }
 
     @Test("faixa esconde zero, offline e stale")
@@ -30,7 +30,7 @@ struct MultiProviderUsageTests {
         let result = activeCompactProviders([
             provider(.claude, pct: 0),
             provider(.codex, pct: 63, state: .offline),
-            provider(.gemini, pct: 0, state: .expired)
+            provider(.antigravity, pct: 0, state: .expired)
         ])
         #expect(result.isEmpty)
     }
@@ -52,5 +52,23 @@ struct MultiProviderUsageTests {
         #expect(generic.planLabel == "Max 20x")
         #expect(generic.quotas.map(\.id) == ["session", "weekly", "opus"])
         #expect(generic.worstPct == 40)
+    }
+
+    @Test("Antigravity converte remaining em uso e preserva conta/plano")
+    func antigravityParser() throws {
+        let data = Data(#"{"userStatus":{"email":"user@example.com","planStatus":{"planInfo":{"planName":"Pro"}},"cascadeModelConfigData":{"clientModelConfigs":[{"label":"Gemini 3 Pro","modelOrAlias":{"model":"gemini-3-pro"},"quotaInfo":{"remainingFraction":0.72,"resetTime":"2099-01-01T00:00:00Z"}}]}}}"#.utf8)
+        let snapshot = try AntigravityUsageProvider.parseResponse(data)
+        #expect(snapshot.id == .antigravity)
+        #expect(snapshot.planLabel == "Pro")
+        #expect(snapshot.accountLabel == "user@example.com")
+        #expect(snapshot.quotas.first?.utilizationPct == 28)
+    }
+
+    @Test("Antigravity nunca inventa 100% quando remainingFraction esta ausente")
+    func antigravityMissingFraction() {
+        let data = Data(#"{"userStatus":{"cascadeModelConfigData":{"clientModelConfigs":[{"label":"Gemini 3 Pro","modelOrAlias":{"model":"gemini-3-pro"},"quotaInfo":{}}]}}}"#.utf8)
+        #expect(throws: (any Error).self) {
+            try AntigravityUsageProvider.parseResponse(data)
+        }
     }
 }

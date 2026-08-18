@@ -241,7 +241,7 @@ enum SnapshotRenderer {
                 ProviderUsageSnapshot(id: .codex, planLabel: "Plus", accountLabel: nil,
                                       quotas: [ProviderQuota(id: "weekly", label: "Semanal", utilizationPct: 63, resetsAt: reset7d)],
                                       state: .ok, stale: nil, fetchedAt: Date()),
-                ProviderUsageSnapshot(id: .gemini, planLabel: "", accountLabel: nil,
+                ProviderUsageSnapshot(id: .antigravity, planLabel: "Pro", accountLabel: nil,
                                       quotas: [ProviderQuota(id: "pro", label: "Gemini Pro", utilizationPct: 9, resetsAt: reset5h)],
                                       state: .ok, stale: nil, fetchedAt: Date())
             ]),

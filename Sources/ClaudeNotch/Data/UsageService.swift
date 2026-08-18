@@ -47,7 +47,7 @@ final class UsageService: ObservableObject {
     /// Refresh em andamento, se houver. Evita que o timer de 60s e um hover concorrente
     /// disparem 2 fetches ao mesmo tempo (e um mais lento sobrescrever o resultado do outro).
     private var inFlightRefresh: Task<Void, Never>?
-    private let externalProviders: [any AIUsageProvider] = [CodexUsageProvider(), GeminiUsageProvider()]
+    private let externalProviders: [any AIUsageProvider] = [CodexUsageProvider(), AntigravityUsageProvider()]
     private var externalLastRefresh: [AIProviderID: Date] = [:]
     private var externalInFlight: Task<Void, Never>?
     private var externalForcePending = false
@@ -118,7 +118,10 @@ final class UsageService: ObservableObject {
         }
         if let saved = UserDefaults.standard.stringArray(forKey: Self.enabledProvidersKey) {
             enabledProviderIDs = Set(saved.compactMap(AIProviderID.init(rawValue:)))
+            // Migração da integração removida Gemini CLI para o provider correto.
+            if saved.contains("gemini") { enabledProviderIDs.insert(.antigravity) }
             enabledProviderIDs.insert(.claude)
+            UserDefaults.standard.set(enabledProviderIDs.map(\.rawValue).sorted(), forKey: Self.enabledProvidersKey)
         }
     }
 

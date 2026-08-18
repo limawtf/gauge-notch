@@ -3,7 +3,7 @@ import Foundation
 enum AIProviderID: String, CaseIterable, Codable, Identifiable {
     case claude
     case codex
-    case gemini
+    case antigravity
 
     var id: String { rawValue }
 
@@ -11,7 +11,7 @@ enum AIProviderID: String, CaseIterable, Codable, Identifiable {
         switch self {
         case .claude: "Claude"
         case .codex: "Codex"
-        case .gemini: "Gemini"
+        case .antigravity: "Antigravity"
         }
     }
 }
