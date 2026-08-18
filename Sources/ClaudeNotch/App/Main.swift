@@ -7,6 +7,15 @@ import AppKit
 @main
 enum Main {
     static func main() {
+        if CommandLine.arguments.contains("--debug-antigravity") {
+            Task {
+                let snapshot = await AntigravityUsageProvider().fetchUsage()
+                print("state=\(snapshot.state) quotas=\(snapshot.quotas.count) maxUsage=\(snapshot.worstPct)")
+                exit(snapshot.state == .ok ? EXIT_SUCCESS : EXIT_FAILURE)
+            }
+            RunLoop.main.run()
+            return
+        }
         // Dump de debug da pagina Consumo (nao abre janela, imprime e sai). Fica ANTES do
         // snapshot: e' so leitura de disco + ccusage, nada de UI.
         if CommandLine.arguments.contains("--debug-agents") {

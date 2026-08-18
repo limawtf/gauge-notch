@@ -71,4 +71,23 @@ struct MultiProviderUsageTests {
             try AntigravityUsageProvider.parseResponse(data)
         }
     }
+
+    @Test("Antigravity CLI converte quotas do Cloud Code em uso")
+    func antigravityCloudCodeParser() throws {
+        let data = Data(#"{"models":{"gemini-3-pro":{"quotaInfo":{"remainingFraction":0.7768,"resetTime":"2099-01-01T00:00:00Z"}},"without-quota":{}}}"#.utf8)
+        let snapshot = try AntigravityUsageProvider.parseCloudCodeResponse(data)
+        #expect(snapshot.id == .antigravity)
+        #expect(snapshot.planLabel == "Antigravity")
+        #expect(snapshot.quotas.count == 1)
+        #expect(snapshot.quotas.first?.id == "gemini-3-pro")
+        #expect(snapshot.quotas.first?.utilizationPct == 22)
+    }
+
+    @Test("Antigravity CLI ignora modelos sem remainingFraction")
+    func antigravityCloudCodeMissingFraction() {
+        let data = Data(#"{"models":{"gemini-3-pro":{"quotaInfo":{}}}}"#.utf8)
+        #expect(throws: (any Error).self) {
+            try AntigravityUsageProvider.parseCloudCodeResponse(data)
+        }
+    }
 }

@@ -1,16 +1,27 @@
 import Foundation
+import Security
 
 struct AntigravityUsageProvider: AIUsageProvider {
     let id: AIProviderID = .antigravity
     private let timeout: TimeInterval = 8
 
     func isAvailable() async -> Bool {
-        processInfo() != nil
+        cliCredential() != nil || processInfo() != nil
     }
 
     func fetchUsage() async -> ProviderUsageSnapshot {
+        let credential = cliCredential()
+        if let credential {
+            do {
+                return try await fetchCLISnapshot(credential: credential)
+            } catch {
+                if processInfo() == nil {
+                    return unavailable(.offline, "Quotas do Antigravity indisponiveis")
+                }
+            }
+        }
         guard let process = processInfo() else {
-            return unavailable(.noToken, "Abra o Antigravity para ver as quotas")
+            return unavailable(.noToken, "Faça login no Antigravity CLI")
         }
         do {
             let ports = try listeningPorts(pid: process.pid)
@@ -23,6 +34,111 @@ struct AntigravityUsageProvider: AIUsageProvider {
         } catch {
             return unavailable(.offline, "Antigravity local indisponivel")
         }
+    }
+
+    private struct CLICredential: Decodable {
+        struct Token: Decodable {
+            let accessToken: String
+            let refreshToken: String?
+            let expiry: String?
+
+            enum CodingKeys: String, CodingKey {
+                case accessToken = "access_token"
+                case refreshToken = "refresh_token"
+                case expiry
+            }
+        }
+
+        let token: Token
+    }
+
+    private func cliCredential() -> CLICredential? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "gemini",
+            kSecAttrAccount as String: "antigravity",
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: CFTypeRef?
+        let stored: Data
+        if SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+           let data = result as? Data {
+            stored = data
+        } else if let value = try? run("/usr/bin/security", [
+            "find-generic-password", "-a", "antigravity", "-s", "gemini", "-w"
+        ]) {
+            stored = Data(value.trimmingCharacters(in: .whitespacesAndNewlines).utf8)
+        } else {
+            return nil
+        }
+        guard var encoded = String(data: stored, encoding: .utf8) else { return nil }
+        let prefix = "go-keyring-base64:"
+        if encoded.hasPrefix(prefix) {
+            encoded.removeFirst(prefix.count)
+            guard let decoded = Data(base64Encoded: encoded) else { return nil }
+            return try? JSONDecoder().decode(CLICredential.self, from: decoded)
+        }
+        return try? JSONDecoder().decode(CLICredential.self, from: stored)
+    }
+
+    private func fetchCLISnapshot(credential: CLICredential) async throws -> ProviderUsageSnapshot {
+        var accessToken = credential.token.accessToken
+        if let expiry = credential.token.expiry.flatMap(Self.parseDate),
+           expiry.timeIntervalSinceNow < 60,
+           let refreshToken = credential.token.refreshToken {
+            accessToken = try await refreshAccessToken(refreshToken)
+        }
+        do {
+            return try Self.parseCloudCodeResponse(try await fetchCloudCodeData(accessToken: accessToken))
+        } catch AntigravityError.httpStatus(401) {
+            guard let refreshToken = credential.token.refreshToken else { throw AntigravityError.noResponse }
+            accessToken = try await refreshAccessToken(refreshToken)
+            return try Self.parseCloudCodeResponse(try await fetchCloudCodeData(accessToken: accessToken))
+        }
+    }
+
+    private func fetchCloudCodeData(accessToken: String) async throws -> Data {
+        guard let url = URL(string: "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels") else {
+            throw AntigravityError.noResponse
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = timeout
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("antigravity/1.11.3 Darwin/arm64", forHTTPHeaderField: "User-Agent")
+        request.httpBody = Data("{}".utf8)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw AntigravityError.noResponse }
+        guard http.statusCode == 200 else { throw AntigravityError.httpStatus(http.statusCode) }
+        return data
+    }
+
+    private func refreshAccessToken(_ refreshToken: String) async throws -> String {
+        guard let url = URL(string: "https://oauth2.googleapis.com/token") else {
+            throw AntigravityError.noResponse
+        }
+        var components = URLComponents()
+        // Installed-app OAuth identifiers are public protocol metadata (the same client used
+        // by Antigravity); user credentials remain exclusively in Keychain/in memory.
+        components.queryItems = [
+            URLQueryItem(name: "client_id", value: "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"),
+            URLQueryItem(name: "client_secret", value: "GOCSPX-REMOVIDO"),
+            URLQueryItem(name: "refresh_token", value: refreshToken),
+            URLQueryItem(name: "grant_type", value: "refresh_token")
+        ]
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = timeout
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = components.percentEncodedQuery?.data(using: .utf8)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              let token = try JSONDecoder().decode(TokenRefreshResponse.self, from: data).accessToken.nilIfEmpty else {
+            throw AntigravityError.noResponse
+        }
+        return token
     }
 
     private struct RunningProcess {
@@ -168,6 +284,30 @@ struct AntigravityUsageProvider: AIUsageProvider {
         )
     }
 
+    static func parseCloudCodeResponse(_ data: Data) throws -> ProviderUsageSnapshot {
+        let response = try JSONDecoder().decode(CloudCodeResponse.self, from: data)
+        let quotas = response.models.compactMap { name, info -> ProviderQuota? in
+            guard let remainingFraction = info.quotaInfo?.remainingFraction else { return nil }
+            let remaining = min(1, max(0, remainingFraction))
+            return ProviderQuota(
+                id: name,
+                label: name,
+                utilizationPct: Int(((1 - remaining) * 100).rounded()),
+                resetsAt: info.quotaInfo?.resetTime.flatMap(Self.parseDate)
+            )
+        }.sorted { $0.label.localizedCaseInsensitiveCompare($1.label) == .orderedAscending }
+        guard !quotas.isEmpty else { throw AntigravityError.invalidResponse }
+        return ProviderUsageSnapshot(
+            id: .antigravity,
+            planLabel: "Antigravity",
+            accountLabel: nil,
+            quotas: quotas,
+            state: .ok,
+            stale: nil,
+            fetchedAt: Date()
+        )
+    }
+
     private static func parseDate(_ value: String) -> Date? {
         parseISO8601(value) ?? Double(value).map(Date.init(timeIntervalSince1970:))
     }
@@ -175,6 +315,26 @@ struct AntigravityUsageProvider: AIUsageProvider {
     private func unavailable(_ state: UsageState, _ reason: String) -> ProviderUsageSnapshot {
         ProviderUsageSnapshot(id: id, planLabel: "", accountLabel: nil, quotas: [], state: state, stale: reason, fetchedAt: nil)
     }
+}
+
+private struct TokenRefreshResponse: Decodable {
+    let accessToken: String
+
+    enum CodingKeys: String, CodingKey {
+        case accessToken = "access_token"
+    }
+}
+
+private struct CloudCodeResponse: Decodable {
+    let models: [String: CloudCodeModel]
+}
+
+private struct CloudCodeModel: Decodable {
+    let quotaInfo: AntigravityQuotaInfo?
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
 private final class LocalhostTrustDelegate: NSObject, URLSessionDelegate, @unchecked Sendable {
@@ -198,6 +358,7 @@ private enum AntigravityError: Error {
     case noPorts
     case noResponse
     case invalidResponse
+    case httpStatus(Int)
 }
 
 private struct UserStatusResponse: Decodable {
