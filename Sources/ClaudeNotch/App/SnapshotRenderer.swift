@@ -238,6 +238,9 @@ enum SnapshotRenderer {
         // `compactUsageStatus` ignora o numero e cai no dot cinza (spec: nunca numero errado).
         let cases: [(String, UsageSnapshot, [ProviderUsageSnapshot])] = [
             ("multi-IA", snap(fiveHour: 21, sevenDay: 14, state: .ok), [
+                ProviderUsageSnapshot(id: .grok, planLabel: "SuperGrok", accountLabel: nil,
+                                      quotas: [ProviderQuota(id: "weekly", label: "Semanal", utilizationPct: 5, resetsAt: reset7d)],
+                                      state: .ok, stale: nil, fetchedAt: Date()),
                 ProviderUsageSnapshot(id: .codex, planLabel: "Plus", accountLabel: nil,
                                       quotas: [ProviderQuota(id: "weekly", label: "Semanal", utilizationPct: 63, resetsAt: reset7d)],
                                       state: .ok, stale: nil, fetchedAt: Date()),

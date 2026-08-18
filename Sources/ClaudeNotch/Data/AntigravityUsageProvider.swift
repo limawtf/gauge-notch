@@ -267,7 +267,7 @@ struct AntigravityUsageProvider: AIUsageProvider {
             let remaining = min(1, max(0, remainingFraction))
             return ProviderQuota(
                 id: config.modelOrAlias?.model ?? config.label,
-                label: config.label,
+                label: humanizeQuotaLabel(config.label),
                 utilizationPct: Int(((1 - remaining) * 100).rounded()),
                 resetsAt: info.resetTime.flatMap(Self.parseDate)
             )
@@ -291,7 +291,7 @@ struct AntigravityUsageProvider: AIUsageProvider {
             let remaining = min(1, max(0, remainingFraction))
             return ProviderQuota(
                 id: name,
-                label: name,
+                label: humanizeQuotaLabel(name),
                 utilizationPct: Int(((1 - remaining) * 100).rounded()),
                 resetsAt: info.quotaInfo?.resetTime.flatMap(Self.parseDate)
             )

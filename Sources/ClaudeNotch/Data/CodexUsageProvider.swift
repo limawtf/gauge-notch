@@ -144,6 +144,7 @@ enum BinaryLocator {
             "/opt/homebrew/bin/\(name)",
             "/usr/local/bin/\(name)",
             NSHomeDirectory() + "/.local/bin/\(name)",
+            NSHomeDirectory() + "/.grok/bin/\(name)",
             NSHomeDirectory() + "/.bun/bin/\(name)",
             NSHomeDirectory() + "/.npm-global/bin/\(name)"
         ]
@@ -152,7 +153,12 @@ enum BinaryLocator {
 
     static func augmentedEnvironment() -> [String: String] {
         var environment = ProcessInfo.processInfo.environment
-        let extra = ["/opt/homebrew/bin", "/usr/local/bin", NSHomeDirectory() + "/.local/bin", NSHomeDirectory() + "/.bun/bin"]
+        let extra = [
+            "/opt/homebrew/bin", "/usr/local/bin",
+            NSHomeDirectory() + "/.local/bin",
+            NSHomeDirectory() + "/.grok/bin",
+            NSHomeDirectory() + "/.bun/bin"
+        ]
         environment["PATH"] = (extra + [environment["PATH"] ?? "/usr/bin:/bin"]).joined(separator: ":")
         return environment
     }

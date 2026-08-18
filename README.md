@@ -2,7 +2,7 @@
 
 <img src="docs/assets/banner.png" alt="Gauge" width="820">
 
-**Seu uso de Claude, Codex e Antigravity, vivo no notch do Mac.**
+**Seu uso de Claude, Grok, Codex e Antigravity, vivo no notch do Mac.**
 
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-black?logo=apple&logoColor=white)
 ![Swift](https://img.shields.io/badge/Swift-5.10-F05138?logo=swift&logoColor=white)
@@ -25,8 +25,8 @@ O **Gauge** transforma o notch, aquele entalhe inútil no topo do seu MacBook, n
 ## Por que Gauge
 
 - 🎯 **Medidores ao vivo.** Limite de sessão (5h) e semanal como barra de bateria, coloridos por estado (verde, amarelo, vermelho). No plano Max, ainda separa Opus e Sonnet.
-- 🤖 **Multi-IA.** Claude, Codex e Antigravity no mesmo painel, com seletor de provider e coleta independente.
-- 🪪 **Logos reais.** Ícones oficiais de Claude, Codex e Antigravity via [Lobe Icons](https://github.com/lobehub/lobe-icons), incluídos localmente sob licença MIT.
+- 🤖 **Multi-IA.** Claude, Grok, Codex e Antigravity no mesmo painel, com seletor de provider e coleta independente.
+- 🪪 **Logos reais.** Ícones oficiais de Claude, Grok, Codex e Antigravity via [Lobe Icons](https://github.com/lobehub/lobe-icons), incluídos localmente sob licença MIT.
 - 🪧 **Vive no notch.** Parado, é invisível: notch normal. No hover, o painel desce. Zero ícone ocupando a menu bar.
 - 👁️ **Faixa sempre-visível (opcional).** Uma tira compacta colada no notch mostra o ícone e o pior percentual de cada IA com consumo acima de 0%. Providers zerados, offline ou sem token somem em vez de exibir número errado.
 - 💸 **Página Consumo.** Gasto de Hoje, Mês e Total, mais as sessões do Claude Code **rodando agora**: contexto, custo, burn rate e os subagents de cada uma.
@@ -58,13 +58,14 @@ _A faixa compacta: o pior % colado no notch, ou um dot cinza quando o dado não 
 2. **Limites.** `GET /api/oauth/usage` (header `anthropic-beta: oauth-2025-04-20`) alimenta os medidores. `GET /api/oauth/profile` resolve o tier (Max 5x / 20x).
 3. **Sessões ativas.** A página Consumo lê `claude agents --json` (fonte oficial das sessões interativas) e enriquece cada uma com um scan incremental dos `.jsonl` do Claude Code (contexto, tokens, modelo) e o custo via `ccusage`.
 4. **Codex.** Consulta `codex app-server` em sandbox `read-only`/`untrusted`; não lê nem altera `~/.codex/auth.json`.
-5. **Antigravity.** Lê a sessão do Antigravity CLI no Keychain e consulta as quotas oficiais do Cloud Code mesmo com o IDE fechado. O language server local continua como fallback.
+5. **Antigravity.** Lê a sessão do Antigravity CLI no Keychain e consulta as quotas oficiais do Cloud Code mesmo com o IDE fechado. O language server local continua como fallback. Uma lista longa de modelos (20+) entra colapsada com **Ver mais**, pra o rodapé do painel continuar clicável.
+6. **Grok.** Lê `~/.grok/auth.json` (login do Grok CLI) e consulta `cli-chat-proxy.grok.com/v1/billing?format=credits` — o mesmo endpoint do Grok CLI / [ClaudeBar](https://github.com/tddworks/ClaudeBar): janela semanal + limites por produto (Build / Imagine / Voice). Sem `format=credits` a API só devolve cota em dólar (SuperGrok chega zerada).
 
 Tudo local, tudo sob demanda. O painel só faz trabalho quando está aberto.
 
 ## Privacidade e segurança
 
-- As conexões de usage são restritas a `api.anthropic.com`, `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com` e ao language server do Antigravity em `127.0.0.1`; updates continuam consultando o GitHub.
+- As conexões de usage são restritas a `api.anthropic.com`, `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com`, `cli-chat-proxy.grok.com`, `auth.x.ai` e ao language server do Antigravity em `127.0.0.1`; updates continuam consultando o GitHub.
 - Os subprocessos são `security` (Keychain), `claude` (sessões), `ccusage` (custo), `codex app-server` em modo read-only e `pgrep`/`lsof` para localizar somente o language server local do Antigravity.
 - O Gauge nunca grava nem imprime tokens de Codex/Antigravity. Se o access token do Antigravity expirar, ele usa o refresh token somente em memória.
 - O endpoint de uso é de metadados: os números são exatos e **não descontam** da sua cota.
@@ -95,7 +96,7 @@ No rodapé do painel, o menu de engrenagem tem:
 
 - **Avisar em uso alto**: liga o peek automático em ≥ 90%.
 - **Mostrar uso no notch**: liga/desliga a faixa compacta sempre-visível.
-- **IAs monitoradas**: liga/desliga Codex e Antigravity; Claude permanece como provider principal.
+- **IAs monitoradas**: liga/desliga Grok, Codex e Antigravity; Claude permanece como provider principal.
 - **Abrir no login**: registra o app pra subir junto com o sistema (via `SMAppService`).
 
 ## Desenvolvimento

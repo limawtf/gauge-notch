@@ -26,6 +26,8 @@ struct ProviderIcon: View {
             ClaudeMark().fill(color)
         } else if provider == .codex {
             CodexMark().stroke(color, style: StrokeStyle(lineWidth: max(1.15, size * 0.105), lineCap: .round, lineJoin: .round))
+        } else if provider == .grok {
+            GrokMark().stroke(color, style: StrokeStyle(lineWidth: max(1.2, size * 0.11), lineCap: .round, lineJoin: .round))
         } else {
             GeminiMark().fill(color)
         }
@@ -41,6 +43,18 @@ private enum ProviderIconLoader {
         ), let image = NSImage(contentsOf: url) else { return nil }
         image.isTemplate = true
         return image
+    }
+}
+
+struct GrokMark: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let inset = min(rect.width, rect.height) * 0.12
+        let circle = rect.insetBy(dx: inset, dy: inset)
+        path.addEllipse(in: circle)
+        path.move(to: CGPoint(x: circle.minX + circle.width * 0.18, y: circle.maxY - circle.height * 0.18))
+        path.addLine(to: CGPoint(x: circle.maxX - circle.width * 0.18, y: circle.minY + circle.height * 0.18))
+        return path
     }
 }
 

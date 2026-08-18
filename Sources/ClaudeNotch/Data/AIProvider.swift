@@ -2,6 +2,7 @@ import Foundation
 
 enum AIProviderID: String, CaseIterable, Codable, Identifiable {
     case claude
+    case grok
     case codex
     case antigravity
 
@@ -10,6 +11,7 @@ enum AIProviderID: String, CaseIterable, Codable, Identifiable {
     var displayName: String {
         switch self {
         case .claude: "Claude"
+        case .grok: "Grok"
         case .codex: "Codex"
         case .antigravity: "Antigravity"
         }

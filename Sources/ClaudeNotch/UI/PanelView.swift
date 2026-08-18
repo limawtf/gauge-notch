@@ -18,6 +18,10 @@ struct PanelView: View {
     /// accordion de uma sessao aberto sem precisar de mouse/click.
     var expandAgentId: String? = nil
 
+    /// Lista longa de quotas (Antigravity tem ~24 modelos): colapsada mostra so as
+    /// piores; "Ver mais" revela o resto sem empurrar o rodape pra fora da tela.
+    @State private var quotasExpanded = false
+
     private var snapshot: UsageSnapshot { service.snapshot }
     private var providerSnapshot: ProviderUsageSnapshot { service.selectedProviderSnapshot }
 
@@ -45,6 +49,9 @@ struct PanelView: View {
                 .fill(Theme.panelBackground)
         )
         .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+        .onChange(of: service.selectedProviderID) { _ in
+            quotasExpanded = false
+        }
     }
 
     // MARK: - Header
@@ -146,23 +153,78 @@ struct PanelView: View {
     }
 
     private var providerGauges: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if providerSnapshot.quotas.isEmpty {
-                statusMessage(providerSnapshot.stale ?? "Sem dados de uso ainda")
-            } else {
-                ForEach(Array(providerSnapshot.quotas.enumerated()), id: \.element.id) { index, quota in
+        let quotas = providerSnapshot.quotas
+        let presentation = QuotaPresentation.visible(quotas, expanded: quotasExpanded)
+        let useFat = !quotasExpanded && presentation.shown.count <= QuotaPresentation.fatGaugeLimit
+        return VStack(alignment: .leading, spacing: useFat ? 14 : 8) {
+            if quotas.isEmpty {
+                statusMessage(emptyQuotaMessage)
+            } else if presentation.shown.isEmpty {
+                statusMessage("Sem cotas de modelo")
+            } else if useFat {
+                ForEach(Array(presentation.shown.enumerated()), id: \.element.id) { index, quota in
                     GaugeRow(
                         label: quota.label,
                         gauge: Gauge(utilizationPct: quota.utilizationPct, resetsAt: quota.resetsAt),
                         compact: index >= 2
                     )
-                    if index == 1 && providerSnapshot.quotas.count > 2 {
+                    if index == 1 && presentation.shown.count > 2 {
                         Divider().overlay(Theme.divider)
                     }
                 }
+                if presentation.hiddenCount > 0 {
+                    moreQuotasButton(count: presentation.hiddenCount)
+                }
+            } else {
+                quotaList(presentation)
             }
         }
         .padding(.bottom, 14)
+    }
+
+    private var emptyQuotaMessage: String {
+        if let stale = providerSnapshot.stale, !stale.isEmpty { return stale }
+        if !providerSnapshot.planLabel.isEmpty { return "\(providerSnapshot.planLabel) ativo" }
+        return "Sem dados de uso ainda"
+    }
+
+    private func quotaList(_ presentation: (shown: [ProviderQuota], hiddenCount: Int)) -> some View {
+        VStack(alignment: .leading, spacing: quotasExpanded ? 6 : 8) {
+            ForEach(presentation.shown) { quota in
+                QuotaListRow(quota: quota, showBar: !quotasExpanded)
+            }
+            if !quotasExpanded && presentation.hiddenCount > 0 {
+                moreQuotasButton(count: presentation.hiddenCount)
+            }
+            if quotasExpanded {
+                if presentation.hiddenCount > 0 {
+                    Text("+\(presentation.hiddenCount) modelos")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Theme.tertiaryText)
+                }
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) { quotasExpanded = false }
+                } label: {
+                    Text("Ver menos")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.secondaryText)
+                }
+                .buttonStyle(.plain)
+                .arrowCursor()
+            }
+        }
+    }
+
+    private func moreQuotasButton(count: Int) -> some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.15)) { quotasExpanded = true }
+        } label: {
+            Text("Ver mais (\(count))")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Theme.secondaryText)
+        }
+        .buttonStyle(.plain)
+        .arrowCursor()
     }
 
     // MARK: - Rodape

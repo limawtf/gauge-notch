@@ -11,6 +11,29 @@ enum Main {
             Task {
                 let snapshot = await AntigravityUsageProvider().fetchUsage()
                 print("state=\(snapshot.state) quotas=\(snapshot.quotas.count) maxUsage=\(snapshot.worstPct)")
+                let collapsed = QuotaPresentation.visible(snapshot.quotas, expanded: false)
+                print("collapsed shown=\(collapsed.shown.count) hidden=\(collapsed.hiddenCount)")
+                for quota in collapsed.shown {
+                    print("  \(quota.utilizationPct)%  \(quota.label)")
+                }
+                let expanded = QuotaPresentation.visible(snapshot.quotas, expanded: true)
+                print("expanded shown=\(expanded.shown.count) hidden=\(expanded.hiddenCount)")
+                for quota in expanded.shown {
+                    print("  \(quota.utilizationPct)%  \(quota.label)")
+                }
+                exit(snapshot.state == .ok ? EXIT_SUCCESS : EXIT_FAILURE)
+            }
+            RunLoop.main.run()
+            return
+        }
+        if CommandLine.arguments.contains("--debug-grok") {
+            Task {
+                let snapshot = await GrokUsageProvider().fetchUsage()
+                print("state=\(snapshot.state) plan=\(snapshot.planLabel) account=\(snapshot.accountLabel ?? "-") quotas=\(snapshot.quotas.count) maxUsage=\(snapshot.worstPct)")
+                for quota in snapshot.quotas {
+                    print("  \(quota.utilizationPct)%  \(quota.label)")
+                }
+                if let stale = snapshot.stale { print("stale=\(stale)") }
                 exit(snapshot.state == .ok ? EXIT_SUCCESS : EXIT_FAILURE)
             }
             RunLoop.main.run()

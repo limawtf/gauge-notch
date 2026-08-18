@@ -47,7 +47,9 @@ final class UsageService: ObservableObject {
     /// Refresh em andamento, se houver. Evita que o timer de 60s e um hover concorrente
     /// disparem 2 fetches ao mesmo tempo (e um mais lento sobrescrever o resultado do outro).
     private var inFlightRefresh: Task<Void, Never>?
-    private let externalProviders: [any AIUsageProvider] = [CodexUsageProvider(), AntigravityUsageProvider()]
+    private let externalProviders: [any AIUsageProvider] = [
+        GrokUsageProvider(), CodexUsageProvider(), AntigravityUsageProvider()
+    ]
     private var externalLastRefresh: [AIProviderID: Date] = [:]
     private var externalInFlight: Task<Void, Never>?
     private var externalForcePending = false
@@ -121,6 +123,20 @@ final class UsageService: ObservableObject {
             // Migração da integração removida Gemini CLI para o provider correto.
             if saved.contains("gemini") { enabledProviderIDs.insert(.antigravity) }
             enabledProviderIDs.insert(.claude)
+        }
+        migrateNewlyAddedProviders()
+    }
+
+    private static let knownProvidersKey = "wtf.lima.gauge.knownProviders"
+
+    /// Liga providers novos do produto (Grok, etc.) uma vez no upgrade, sem religar
+    /// o que o usuario desligou depois. Ver `migrateKnownProviders`.
+    private func migrateNewlyAddedProviders() {
+        let known = Set(UserDefaults.standard.stringArray(forKey: Self.knownProvidersKey) ?? [])
+        let result = migrateKnownProviders(enabled: enabledProviderIDs, known: known)
+        enabledProviderIDs = result.enabled
+        UserDefaults.standard.set(result.known.sorted(), forKey: Self.knownProvidersKey)
+        if result.changed || UserDefaults.standard.stringArray(forKey: Self.enabledProvidersKey) != enabledProviderIDs.map(\.rawValue).sorted() {
             UserDefaults.standard.set(enabledProviderIDs.map(\.rawValue).sorted(), forKey: Self.enabledProvidersKey)
         }
     }
