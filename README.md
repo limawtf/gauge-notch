@@ -58,15 +58,15 @@ _A faixa compacta: o pior % colado no notch, ou um dot cinza quando o dado não 
 2. **Limites.** `GET /api/oauth/usage` (header `anthropic-beta: oauth-2025-04-20`) alimenta os medidores. `GET /api/oauth/profile` resolve o tier (Max 5x / 20x).
 3. **Sessões ativas.** A página Consumo lê `claude agents --json` (fonte oficial das sessões interativas) e enriquece cada uma com um scan incremental dos `.jsonl` do Claude Code (contexto, tokens, modelo) e o custo via `ccusage`.
 4. **Codex.** Consulta `codex app-server` em sandbox `read-only`/`untrusted`; não lê nem altera `~/.codex/auth.json`.
-5. **Antigravity.** Detecta o language server local, descobre sua porta e consulta quotas por modelo usando o token CSRF efêmero do próprio processo.
+5. **Antigravity.** Lê a sessão do Antigravity CLI no Keychain e consulta as quotas oficiais do Cloud Code mesmo com o IDE fechado. O language server local continua como fallback.
 
 Tudo local, tudo sob demanda. O painel só faz trabalho quando está aberto.
 
 ## Privacidade e segurança
 
-- As conexões de usage são restritas a `api.anthropic.com` e ao language server do Antigravity em `127.0.0.1`; updates continuam consultando o GitHub.
+- As conexões de usage são restritas a `api.anthropic.com`, `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com` e ao language server do Antigravity em `127.0.0.1`; updates continuam consultando o GitHub.
 - Os subprocessos são `security` (Keychain), `claude` (sessões), `ccusage` (custo), `codex app-server` em modo read-only e `pgrep`/`lsof` para localizar somente o language server local do Antigravity.
-- O Gauge nunca grava, renova ou imprime tokens de Codex/Antigravity.
+- O Gauge nunca grava nem imprime tokens de Codex/Antigravity. Se o access token do Antigravity expirar, ele usa o refresh token somente em memória.
 - O endpoint de uso é de metadados: os números são exatos e **não descontam** da sua cota.
 - Nada é enviado pra lugar nenhum. Sem analytics, sem crash reporter, sem telemetria.
 
