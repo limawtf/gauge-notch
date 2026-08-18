@@ -26,6 +26,7 @@ O **Gauge** transforma o notch, aquele entalhe inútil no topo do seu MacBook, n
 
 - 🎯 **Medidores ao vivo.** Limite de sessão (5h) e semanal como barra de bateria, coloridos por estado (verde, amarelo, vermelho). No plano Max, ainda separa Opus e Sonnet.
 - 🤖 **Multi-IA.** Claude, Codex e Gemini no mesmo painel, com seletor de provider e coleta independente.
+- 🪪 **Logos reais.** Ícones oficiais de Claude, Codex e Gemini via [Lobe Icons](https://github.com/lobehub/lobe-icons), incluídos localmente sob licença MIT.
 - 🪧 **Vive no notch.** Parado, é invisível: notch normal. No hover, o painel desce. Zero ícone ocupando a menu bar.
 - 👁️ **Faixa sempre-visível (opcional).** Uma tira compacta colada no notch mostra o ícone e o pior percentual de cada IA com consumo acima de 0%. Providers zerados, offline ou sem token somem em vez de exibir número errado.
 - 💸 **Página Consumo.** Gasto de Hoje, Mês e Total, mais as sessões do Claude Code **rodando agora**: contexto, custo, burn rate e os subagents de cada uma.

@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 struct ProviderIcon: View {
     let provider: AIProviderID
@@ -6,18 +7,40 @@ struct ProviderIcon: View {
     var size: CGFloat = 14
 
     var body: some View {
-        ZStack {
-            switch provider {
-            case .claude:
-                ClaudeMark().fill(color)
-            case .codex:
-                CodexMark().stroke(color, style: StrokeStyle(lineWidth: max(1.15, size * 0.105), lineCap: .round, lineJoin: .round))
-            case .gemini:
-                GeminiMark().fill(color)
-            }
-        }
+        icon
         .frame(width: size, height: size)
+        .fixedSize(horizontal: true, vertical: true)
+        .layoutPriority(2)
         .accessibilityLabel(provider.displayName)
+    }
+
+    @ViewBuilder
+    private var icon: some View {
+        if let image = ProviderIconLoader.image(for: provider) {
+            Image(nsImage: image)
+                .renderingMode(.template)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .foregroundStyle(color)
+        } else if provider == .claude {
+            ClaudeMark().fill(color)
+        } else if provider == .codex {
+            CodexMark().stroke(color, style: StrokeStyle(lineWidth: max(1.15, size * 0.105), lineCap: .round, lineJoin: .round))
+        } else {
+            GeminiMark().fill(color)
+        }
+    }
+}
+
+private enum ProviderIconLoader {
+    static func image(for provider: AIProviderID) -> NSImage? {
+        guard let url = Bundle.module.url(
+            forResource: provider.rawValue,
+            withExtension: "png",
+            subdirectory: "ProviderIcons"
+        ), let image = NSImage(contentsOf: url) else { return nil }
+        image.isTemplate = true
+        return image
     }
 }
 
@@ -45,10 +68,9 @@ struct GeminiMark: Shape {
         let c = CGPoint(x: rect.midX, y: rect.midY)
         var path = Path()
         path.move(to: CGPoint(x: c.x, y: rect.minY))
-        path.addCurve(to: CGPoint(x: rect.maxX, y: c.y), control1: CGPoint(x: c.x + rect.width * 0.05, y: c.y - rect.height * 0.12), control2: CGPoint(x: c.x + rect.width * 0.12, y: c.y - rect.height * 0.05))
-        path.addCurve(to: CGPoint(x: c.x, y: rect.maxY), control1: CGPoint(x: c.x + rect.width * 0.12, y: c.y + rect.height * 0.05), control2: CGPoint(x: c.x + rect.width * 0.05, y: c.y + rect.height * 0.12))
-        path.addCurve(to: CGPoint(x: rect.minX, y: c.y), control1: CGPoint(x: c.x - rect.width * 0.05, y: c.y + rect.height * 0.12), control2: CGPoint(x: c.x - rect.width * 0.12, y: c.y + rect.height * 0.05))
-        path.addCurve(to: CGPoint(x: c.x, y: rect.minY), control1: CGPoint(x: c.x - rect.width * 0.12, y: c.y - rect.height * 0.05), control2: CGPoint(x: c.x - rect.width * 0.05, y: c.y - rect.height * 0.12))
+        path.addLine(to: CGPoint(x: rect.maxX, y: c.y))
+        path.addLine(to: CGPoint(x: c.x, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: c.y))
         path.closeSubpath()
         return path
     }

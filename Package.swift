@@ -15,7 +15,10 @@ let package = Package(
             dependencies: [
                 .product(name: "DynamicNotchKit", package: "DynamicNotchKit")
             ],
-            path: "Sources/ClaudeNotch"
+            path: "Sources/ClaudeNotch",
+            resources: [
+                .copy("Resources/ProviderIcons")
+            ]
         ),
         .testTarget(
             name: "ClaudeNotchTests",

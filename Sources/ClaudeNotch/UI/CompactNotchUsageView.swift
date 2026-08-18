@@ -33,10 +33,12 @@ struct CompactNotchUsageView: View {
                     Text("\(provider.worstPct)%")
                     .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(Theme.color(forPct: provider.worstPct))
+                        .foregroundStyle(Theme.color(forPct: provider.worstPct))
                 }
+                .fixedSize(horizontal: true, vertical: true)
             }
         }
+        .fixedSize(horizontal: true, vertical: true)
         .padding(.trailing, 3)
         .contentShape(Rectangle())
         .onTapGesture { onTap?() }

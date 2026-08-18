@@ -24,6 +24,9 @@ cp "$REPO_DIR/Resources/Info.plist" "$APP_DIR/Contents/Info.plist"
 if [ -f "$REPO_DIR/Resources/AppIcon.icns" ]; then
   cp "$REPO_DIR/Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
 fi
+if [ -d "$BUILD_DIR/ClaudeNotch_ClaudeNotch.bundle" ]; then
+  cp -R "$BUILD_DIR/ClaudeNotch_ClaudeNotch.bundle" "$APP_DIR/Contents/Resources/"
+fi
 
 echo "==> codesign (ad-hoc)"
 codesign --force --deep --sign - "$APP_DIR"
