@@ -1,0 +1,70 @@
+import Foundation
+
+enum AIProviderID: String, CaseIterable, Codable, Identifiable {
+    case claude
+    case codex
+    case gemini
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .claude: "Claude"
+        case .codex: "Codex"
+        case .gemini: "Gemini"
+        }
+    }
+}
+
+struct ProviderQuota: Equatable, Identifiable {
+    let id: String
+    let label: String
+    let utilizationPct: Int
+    let resetsAt: Date?
+}
+
+struct ProviderUsageSnapshot: Equatable, Identifiable {
+    let id: AIProviderID
+    var planLabel: String
+    var accountLabel: String?
+    var quotas: [ProviderQuota]
+    var state: UsageState
+    var stale: String?
+    var fetchedAt: Date?
+
+    var worstPct: Int { quotas.map(\.utilizationPct).max() ?? 0 }
+    var hasUsage: Bool { state == .ok && worstPct > 0 }
+}
+
+protocol AIUsageProvider: Sendable {
+    var id: AIProviderID { get }
+    func isAvailable() async -> Bool
+    func fetchUsage() async -> ProviderUsageSnapshot
+}
+
+extension UsageSnapshot {
+    var providerSnapshot: ProviderUsageSnapshot {
+        var quotas: [ProviderQuota] = []
+        if let fiveHour {
+            quotas.append(ProviderQuota(id: "session", label: "5h (sessao)", utilizationPct: fiveHour.utilizationPct, resetsAt: fiveHour.resetsAt))
+        }
+        if let sevenDay {
+            quotas.append(ProviderQuota(id: "weekly", label: "Semanal (all)", utilizationPct: sevenDay.utilizationPct, resetsAt: sevenDay.resetsAt))
+        }
+        if let opus {
+            quotas.append(ProviderQuota(id: "opus", label: "Semanal Opus", utilizationPct: opus.utilizationPct, resetsAt: opus.resetsAt))
+        }
+        if let sonnet {
+            quotas.append(ProviderQuota(id: "sonnet", label: "Semanal Sonnet", utilizationPct: sonnet.utilizationPct, resetsAt: sonnet.resetsAt))
+        }
+        return ProviderUsageSnapshot(
+            id: .claude,
+            planLabel: planLabel,
+            accountLabel: account.email,
+            quotas: quotas,
+            state: state,
+            stale: stale,
+            fetchedAt: fetchedAt
+        )
+    }
+}

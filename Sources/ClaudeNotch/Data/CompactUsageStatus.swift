@@ -17,3 +17,11 @@ func compactUsageStatus(for snapshot: UsageSnapshot) -> CompactUsageStatus {
     let pct = snapshot.worstPct
     return CompactUsageStatus(pct: pct, color: Theme.color(forPct: pct))
 }
+
+/// Providers confiaveis e com consumo real. Zero por cento e estados stale/erro somem
+/// completamente da faixa; varios providers ativos permanecem na ordem do produto.
+func activeCompactProviders(_ snapshots: [ProviderUsageSnapshot]) -> [ProviderUsageSnapshot] {
+    AIProviderID.allCases.compactMap { id in
+        snapshots.first { $0.id == id && $0.hasUsage }
+    }
+}

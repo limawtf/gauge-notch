@@ -19,6 +19,7 @@ struct PanelView: View {
     var expandAgentId: String? = nil
 
     private var snapshot: UsageSnapshot { service.snapshot }
+    private var providerSnapshot: ProviderUsageSnapshot { service.selectedProviderSnapshot }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -51,18 +52,36 @@ struct PanelView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Text("Claude")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.primaryText)
-                if !snapshot.planLabel.isEmpty {
+                Menu {
+                    ForEach(service.availableProviderSnapshots) { provider in
+                        Button {
+                            service.selectedProviderID = provider.id
+                        } label: {
+                            Text(provider.id == service.selectedProviderID ? "✓ \(provider.id.displayName)" : provider.id.displayName)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        ProviderIcon(provider: providerSnapshot.id, color: Theme.primaryText, size: 13)
+                        Text(providerSnapshot.id.displayName)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.primaryText)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 7, weight: .bold))
+                            .foregroundStyle(Theme.tertiaryText)
+                    }
+                }
+                .menuIndicator(.hidden)
+                .buttonStyle(.plain)
+                if !providerSnapshot.planLabel.isEmpty {
                     Text("·")
                         .foregroundStyle(Theme.tertiaryText)
-                    Text(snapshot.planLabel)
+                    Text(providerSnapshot.planLabel)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.secondaryText)
                 }
                 Spacer()
-                if snapshot.stale != nil {
+                if providerSnapshot.stale != nil && providerSnapshot.fetchedAt != nil && !providerSnapshot.quotas.isEmpty {
                     Text("cached")
                         .font(.system(size: 9, weight: .semibold))
                         .padding(.horizontal, 6)
@@ -72,7 +91,7 @@ struct PanelView: View {
                 }
             }
             // 3a informacao, discreta: a conta logada nao compete com os medidores.
-            if let email = snapshot.account.email, !email.isEmpty {
+            if let email = providerSnapshot.accountLabel, !email.isEmpty {
                 Text(email)
                     .font(.system(size: 9.5))
                     .foregroundStyle(Theme.tertiaryText)
@@ -88,13 +107,13 @@ struct PanelView: View {
 
     @ViewBuilder
     private var content: some View {
-        switch snapshot.state {
+        switch providerSnapshot.state {
         case .noToken:
-            statusMessage("Faca login no Claude Code")
+            statusMessage("Faca login no \(providerSnapshot.id.displayName) CLI")
         case .expired:
-            statusMessage("Token expirado, abra o Claude Code")
+            statusMessage("Token expirado, abra o \(providerSnapshot.id.displayName) CLI")
         case .offline, .ok:
-            gauges
+            providerGauges
         }
     }
 
@@ -126,12 +145,32 @@ struct PanelView: View {
         .padding(.bottom, 14)
     }
 
+    private var providerGauges: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if providerSnapshot.quotas.isEmpty {
+                statusMessage(providerSnapshot.stale ?? "Sem dados de uso ainda")
+            } else {
+                ForEach(Array(providerSnapshot.quotas.enumerated()), id: \.element.id) { index, quota in
+                    GaugeRow(
+                        label: quota.label,
+                        gauge: Gauge(utilizationPct: quota.utilizationPct, resetsAt: quota.resetsAt),
+                        compact: index >= 2
+                    )
+                    if index == 1 && providerSnapshot.quotas.count > 2 {
+                        Divider().overlay(Theme.divider)
+                    }
+                }
+            }
+        }
+        .padding(.bottom, 14)
+    }
+
     // MARK: - Rodape
 
     private var footer: some View {
         HStack(spacing: 10) {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text(updatedAgoText(now: context.date))
+                Text(updatedAgoText(now: context.date, fetchedAt: providerSnapshot.fetchedAt))
                     .font(.system(size: 10))
                     .foregroundStyle(Theme.tertiaryText)
             }
@@ -148,6 +187,11 @@ struct PanelView: View {
             Menu {
                 Toggle("Avisar em uso alto (>90%)", isOn: $settings.peekEnabled)
                 Toggle("Mostrar uso no notch", isOn: $settings.showNotchUsage)
+                Divider()
+                Text("IAs monitoradas")
+                ForEach(AIProviderID.allCases.filter { $0 != .claude }) { provider in
+                    Toggle(provider.displayName, isOn: providerEnabledBinding(provider))
+                }
                 Divider()
                 Toggle("Sincronizar uso entre Macs", isOn: $settings.syncAcrossMacs)
                 if settings.syncAcrossMacs && !SyncFolder().isAvailable {
@@ -222,8 +266,15 @@ struct PanelView: View {
         )
     }
 
-    private func updatedAgoText(now: Date) -> String {
-        guard let fetchedAt = snapshot.fetchedAt else { return "sem dados ainda" }
+    private func providerEnabledBinding(_ provider: AIProviderID) -> Binding<Bool> {
+        Binding(
+            get: { service.isProviderEnabled(provider) },
+            set: { service.setProvider(provider, enabled: $0) }
+        )
+    }
+
+    private func updatedAgoText(now: Date, fetchedAt: Date?) -> String {
+        guard let fetchedAt else { return "sem dados ainda" }
         let seconds = max(0, Int(now.timeIntervalSince(fetchedAt)))
         if seconds < 60 { return "atualizado ha \(seconds)s" }
         return "atualizado ha \(seconds / 60)min"

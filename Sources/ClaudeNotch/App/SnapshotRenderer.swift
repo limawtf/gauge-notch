@@ -236,21 +236,31 @@ enum SnapshotRenderer {
         // 4 casos: verde, vermelho (pior = semanal alto), offline/stale, sem token. Os 2
         // ultimos TEM medidores no fiveHour/sevenDay mas o estado nao e .ok -- provam que
         // `compactUsageStatus` ignora o numero e cai no dot cinza (spec: nunca numero errado).
-        let cases: [(String, UsageSnapshot)] = [
-            ("21% verde", snap(fiveHour: 21, sevenDay: 14, state: .ok)),
-            ("96% vermelho", snap(fiveHour: 41, sevenDay: 96, state: .ok)),
-            ("offline/stale", snap(fiveHour: 21, sevenDay: 14, state: .offline)),
-            ("sem token", snap(fiveHour: nil, sevenDay: nil, state: .noToken)),
+        let cases: [(String, UsageSnapshot, [ProviderUsageSnapshot])] = [
+            ("multi-IA", snap(fiveHour: 21, sevenDay: 14, state: .ok), [
+                ProviderUsageSnapshot(id: .codex, planLabel: "Plus", accountLabel: nil,
+                                      quotas: [ProviderQuota(id: "weekly", label: "Semanal", utilizationPct: 63, resetsAt: reset7d)],
+                                      state: .ok, stale: nil, fetchedAt: Date()),
+                ProviderUsageSnapshot(id: .gemini, planLabel: "", accountLabel: nil,
+                                      quotas: [ProviderQuota(id: "pro", label: "Gemini Pro", utilizationPct: 9, resetsAt: reset5h)],
+                                      state: .ok, stale: nil, fetchedAt: Date())
+            ]),
+            ("96% vermelho", snap(fiveHour: 41, sevenDay: 96, state: .ok), []),
+            ("zero: oculto", snap(fiveHour: 0, sevenDay: 0, state: .ok), []),
+            ("offline: oculto", snap(fiveHour: 21, sevenDay: 14, state: .offline), []),
         ]
 
         let content = VStack(alignment: .leading, spacing: 16) {
-            ForEach(cases, id: \.0) { label, snapshot in
+            ForEach(cases, id: \.0) { label, snapshot, providers in
                 HStack(spacing: 14) {
                     Text(label)
                         .font(.system(size: 11))
                         .foregroundStyle(Color.white.opacity(0.5))
                         .frame(width: 96, alignment: .leading)
-                    CompactNotchUsageView(service: UsageService(snapshot: snapshot), openState: NotchOpenState())
+                    CompactNotchUsageView(
+                        service: UsageService(snapshot: snapshot, additionalProviderSnapshots: providers),
+                        openState: NotchOpenState()
+                    )
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black))

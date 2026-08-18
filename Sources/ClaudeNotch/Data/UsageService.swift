@@ -30,7 +30,14 @@ func mapUsageError(_ error: Error) -> (reason: String, expired: Bool) {
 /// Servico de dados: entrega um UsageSnapshot observavel, com cache/TTL e fallback (porta do plugin Python).
 @MainActor
 final class UsageService: ObservableObject {
+    private static let selectedProviderKey = "wtf.lima.gauge.selectedProvider"
+    private static let enabledProvidersKey = "wtf.lima.gauge.enabledProviders"
     @Published private(set) var snapshot: UsageSnapshot = .initial
+    @Published private(set) var providerSnapshots: [AIProviderID: ProviderUsageSnapshot] = [:]
+    @Published var selectedProviderID: AIProviderID = .claude {
+        didSet { UserDefaults.standard.set(selectedProviderID.rawValue, forKey: Self.selectedProviderKey) }
+    }
+    @Published private(set) var enabledProviderIDs: Set<AIProviderID> = Set(AIProviderID.allCases)
 
     private let api = UsageAPI()
     private let cache = UsageCache()
@@ -40,6 +47,19 @@ final class UsageService: ObservableObject {
     /// Refresh em andamento, se houver. Evita que o timer de 60s e um hover concorrente
     /// disparem 2 fetches ao mesmo tempo (e um mais lento sobrescrever o resultado do outro).
     private var inFlightRefresh: Task<Void, Never>?
+    private let externalProviders: [any AIUsageProvider] = [CodexUsageProvider(), GeminiUsageProvider()]
+    private var externalLastRefresh: [AIProviderID: Date] = [:]
+    private var externalInFlight: Task<Void, Never>?
+    private var externalForcePending = false
+    private static let externalTTL: TimeInterval = 60
+
+    var availableProviderSnapshots: [ProviderUsageSnapshot] {
+        AIProviderID.allCases.compactMap { enabledProviderIDs.contains($0) ? providerSnapshots[$0] : nil }
+    }
+
+    var selectedProviderSnapshot: ProviderUsageSnapshot {
+        providerSnapshots[selectedProviderID] ?? snapshot.providerSnapshot
+    }
 
     /// Cache em memoria da conta logada (leitura sincrona de ~/.claude.json, que so cresce
     /// com o historico do Claude Code). Sem isto, CADA hover no notch (onHoverEnter chama
@@ -59,12 +79,47 @@ final class UsageService: ObservableObject {
         return account
     }
 
-    init() {}
+    init() {
+        restoreProviderPreferences()
+    }
 
     /// Inicializa com um snapshot fixo, sem tocar rede. Usado pelo render headless de
     /// verificacao (SnapshotRenderer) pra montar o PanelView num estado deterministico.
-    init(snapshot: UsageSnapshot) {
+    init(snapshot: UsageSnapshot, additionalProviderSnapshots: [ProviderUsageSnapshot] = []) {
         self.snapshot = snapshot
+        self.providerSnapshots[.claude] = snapshot.providerSnapshot
+        for provider in additionalProviderSnapshots {
+            self.providerSnapshots[provider.id] = provider
+        }
+        restoreProviderPreferences()
+    }
+
+    func isProviderEnabled(_ id: AIProviderID) -> Bool {
+        enabledProviderIDs.contains(id)
+    }
+
+    func setProvider(_ id: AIProviderID, enabled: Bool) {
+        if enabled {
+            enabledProviderIDs.insert(id)
+        } else {
+            enabledProviderIDs.remove(id)
+            providerSnapshots.removeValue(forKey: id)
+            if selectedProviderID == id { selectedProviderID = .claude }
+        }
+        UserDefaults.standard.set(enabledProviderIDs.map(\.rawValue).sorted(), forKey: Self.enabledProvidersKey)
+        objectWillChange.send()
+        if enabled { Task { await refreshExternalProviders(force: true) } }
+    }
+
+    private func restoreProviderPreferences() {
+        if let raw = UserDefaults.standard.string(forKey: Self.selectedProviderKey),
+           let selected = AIProviderID(rawValue: raw) {
+            selectedProviderID = selected
+        }
+        if let saved = UserDefaults.standard.stringArray(forKey: Self.enabledProvidersKey) {
+            enabledProviderIDs = Set(saved.compactMap(AIProviderID.init(rawValue:)))
+            enabledProviderIDs.insert(.claude)
+        }
     }
 
     /// Dispara o primeiro refresh e o loop de ~60s (a rede em si e gated por TTL dentro do refresh).
@@ -89,6 +144,7 @@ final class UsageService: ObservableObject {
     func forceRefresh() async {
         cache.remove(cache.usageURL)
         cache.remove(cache.pluginUsageURL)
+        externalLastRefresh.removeAll()
         await refresh()
     }
 
@@ -107,6 +163,7 @@ final class UsageService: ObservableObject {
     }
 
     private func performRefresh() async {
+        async let externalRefresh: Void = refreshExternalProviders(force: false)
         // Independente do Keychain (fonte separada, ~/.claude.json): mostra a conta logada
         // mesmo que o token de usage esteja ausente/expirado.
         let account = currentAccountCached()
@@ -118,6 +175,8 @@ final class UsageService: ObservableObject {
         }).value else {
             snapshot = .initial
             snapshot.account = account
+            providerSnapshots[.claude] = snapshot.providerSnapshot
+            await externalRefresh
             return
         }
 
@@ -131,6 +190,8 @@ final class UsageService: ObservableObject {
                 state: outcome.expired ? .expired : .offline,
                 fetchedAt: nil, account: account
             )
+            providerSnapshots[.claude] = snapshot.providerSnapshot
+            await externalRefresh
             return
         }
 
@@ -154,6 +215,46 @@ final class UsageService: ObservableObject {
             account: account,
             extraUsage: resp.extraUsage
         )
+        providerSnapshots[.claude] = snapshot.providerSnapshot
+        await externalRefresh
+    }
+
+    private func refreshExternalProviders(force: Bool) async {
+        if let externalInFlight {
+            if force { externalForcePending = true }
+            await externalInFlight.value
+            return
+        }
+        let task = Task { await performExternalRefresh(force: force) }
+        externalInFlight = task
+        await task.value
+        externalInFlight = nil
+        if externalForcePending {
+            externalForcePending = false
+            await refreshExternalProviders(force: true)
+        }
+    }
+
+    private func performExternalRefresh(force: Bool) async {
+        await withTaskGroup(of: ProviderUsageSnapshot?.self) { group in
+            for provider in externalProviders where enabledProviderIDs.contains(provider.id) {
+                if !force, let last = externalLastRefresh[provider.id], Date().timeIntervalSince(last) < Self.externalTTL {
+                    continue
+                }
+                group.addTask {
+                    return await provider.fetchUsage()
+                }
+            }
+            for await result in group {
+                if let result {
+                    providerSnapshots[result.id] = result
+                    externalLastRefresh[result.id] = Date()
+                }
+            }
+        }
+        if providerSnapshots[selectedProviderID] == nil {
+            selectedProviderID = .claude
+        }
     }
 
     // MARK: - Usage (cache + fetch + fallback)

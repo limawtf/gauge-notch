@@ -24,24 +24,17 @@ struct CompactNotchUsageView: View {
     }
 
     @ViewBuilder private var badge: some View {
-        let snap = service.snapshot
-        let ok = snap.state == .ok
-        let weeklyPct = ok ? snap.sevenDay?.utilizationPct : nil
-        let fivePct = ok ? snap.fiveHour?.utilizationPct : nil
-        // Icone tinge pelo limite SEMANAL (o "geral"); cai pro 5h se so tiver ele, senao cinza.
-        let iconColor = weeklyPct.map(Theme.color(forPct:))
-            ?? fivePct.map(Theme.color(forPct:))
-            ?? Theme.tertiaryText
+        let active = activeCompactProviders(service.availableProviderSnapshots)
 
-        HStack(spacing: 4) {
-            ClaudeMark()
-                .fill(iconColor)
-                .frame(width: 12, height: 12)
-            if let fivePct {
-                Text("\(fivePct)%")
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+        HStack(spacing: 5) {
+            ForEach(active) { provider in
+                HStack(spacing: 2.5) {
+                    ProviderIcon(provider: provider.id, color: Theme.color(forPct: provider.worstPct), size: 12)
+                    Text("\(provider.worstPct)%")
+                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(Theme.color(forPct: fivePct))
+                    .foregroundStyle(Theme.color(forPct: provider.worstPct))
+                }
             }
         }
         .padding(.trailing, 3)
