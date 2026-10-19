@@ -39,6 +39,19 @@ enum Main {
             RunLoop.main.run()
             return
         }
+        if CommandLine.arguments.contains("--debug-codex") {
+            Task {
+                let snapshot = await CodexUsageProvider().fetchUsage()
+                print("state=\(snapshot.state) plan=\(snapshot.planLabel) account=\(snapshot.accountLabel ?? "-") quotas=\(snapshot.quotas.count) maxUsage=\(snapshot.worstPct)")
+                for quota in snapshot.quotas {
+                    print("  \(quota.utilizationPct)%  \(quota.label)")
+                }
+                if let stale = snapshot.stale { print("stale=\(stale)") }
+                exit(snapshot.state == .ok ? EXIT_SUCCESS : EXIT_FAILURE)
+            }
+            RunLoop.main.run()
+            return
+        }
         // Dump de debug da pagina Consumo (nao abre janela, imprime e sai). Fica ANTES do
         // snapshot: e' so leitura de disco + ccusage, nada de UI.
         if CommandLine.arguments.contains("--debug-agents") {

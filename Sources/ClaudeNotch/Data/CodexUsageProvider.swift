@@ -77,7 +77,7 @@ struct CodexUsageProvider: AIUsageProvider {
     private func fetchRateLimits(executable: URL) throws -> [String: Any] {
         let process = Process()
         process.executableURL = executable
-        process.arguments = ["-s", "read-only", "-a", "untrusted", "app-server"]
+        process.arguments = ["-s", "read-only", "-a", "never", "app-server"]
         process.environment = BinaryLocator.augmentedEnvironment()
 
         let input = Pipe()
