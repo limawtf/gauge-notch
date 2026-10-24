@@ -1,5 +1,4 @@
 import Foundation
-import Security
 
 struct AntigravityUsageProvider: AIUsageProvider {
     let id: AIProviderID = .antigravity
@@ -52,27 +51,17 @@ struct AntigravityUsageProvider: AIUsageProvider {
         let token: Token
     }
 
+    /// So via `/usr/bin/security`, nunca `SecItemCopyMatching` (mesmo motivo do KeychainReader).
+    /// O item e gravado pelo go-keyring do CLI atraves do `security`, entao a particao dele e
+    /// so `apple-tool:`: lido pelo app ad-hoc, o macOS pergunta a cada build e o "Sempre
+    /// Permitir" nunca gruda (a ACL acumulava um cdhash morto por build). Pelo `security` e mudo.
     private func cliCredential() -> CLICredential? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "gemini",
-            kSecAttrAccount as String: "antigravity",
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        var result: CFTypeRef?
-        let stored: Data
-        if SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-           let data = result as? Data {
-            stored = data
-        } else if let value = try? run("/usr/bin/security", [
+        guard let value = try? run("/usr/bin/security", [
             "find-generic-password", "-a", "antigravity", "-s", "gemini", "-w"
-        ]) {
-            stored = Data(value.trimmingCharacters(in: .whitespacesAndNewlines).utf8)
-        } else {
-            return nil
-        }
-        guard var encoded = String(data: stored, encoding: .utf8) else { return nil }
+        ]) else { return nil }
+        var encoded = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !encoded.isEmpty else { return nil }
+        let stored = Data(encoded.utf8)
         let prefix = "go-keyring-base64:"
         if encoded.hasPrefix(prefix) {
             encoded.removeFirst(prefix.count)
