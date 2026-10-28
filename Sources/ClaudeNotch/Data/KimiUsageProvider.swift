@@ -61,11 +61,11 @@ struct KimiUsageProvider: AIUsageProvider {
     // MARK: - Config (config.toml)
 
     private func usageURL() -> URL {
-        URL(string: "\(configuredBaseURL())/usages")!
+        URL(string: "\(configuredBaseURL())/usages") ?? URL(string: "https://api.kimi.com/coding/v1/usages")!
     }
 
     private func tokenURL() -> URL {
-        URL(string: "\(configuredOAuthHost())/api/oauth/token")!
+        URL(string: "\(configuredOAuthHost())/api/oauth/token") ?? URL(string: "https://auth.kimi.com/api/oauth/token")!
     }
 
     /// Primeira `base_url` do config.toml e a do provider principal (search/fetch vem depois
@@ -78,19 +78,17 @@ struct KimiUsageProvider: AIUsageProvider {
         configuredValue("oauth_host") ?? "https://auth.kimi.com"
     }
 
+    /// Extrai so o valor entre aspas de `chave = "valor"`: casa a chave exata (nao prefixo
+    /// como `base_url_extra`) e ignora comentario inline (`"..." # nota`).
     private func configuredValue(_ key: String) -> String? {
-        guard let text = try? String(contentsOf: configURL, encoding: .utf8) else { return nil }
-        for line in text.split(separator: "\n") {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard trimmed.hasPrefix("\(key)"), let equals = trimmed.firstIndex(of: "=") else { continue }
-            let value = trimmed[trimmed.index(after: equals)...]
-                .trimmingCharacters(in: .whitespaces)
-                .trimmingCharacters(in: CharacterSet(charactersIn: "\""))
-            if value.hasPrefix("https://") {
-                return value.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
-            }
-        }
-        return nil
+        guard let text = try? String(contentsOf: configURL, encoding: .utf8),
+              let pattern = try? NSRegularExpression(pattern: "^\\s*\(key)\\s*=\\s*\"([^\"]+)\"", options: .anchorsMatchLines) else { return nil }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        guard let match = pattern.firstMatch(in: text, range: range),
+              let valueRange = Range(match.range(at: 1), in: text) else { return nil }
+        let value = String(text[valueRange])
+        guard value.hasPrefix("https://") else { return nil }
+        return value.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
     }
 
     // MARK: - Credential file
