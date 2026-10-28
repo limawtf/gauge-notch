@@ -39,6 +39,19 @@ enum Main {
             RunLoop.main.run()
             return
         }
+        if CommandLine.arguments.contains("--debug-kimi") {
+            Task {
+                let snapshot = await KimiUsageProvider().fetchUsage()
+                print("state=\(snapshot.state) plan=\(snapshot.planLabel) account=\(snapshot.accountLabel ?? "-") quotas=\(snapshot.quotas.count) maxUsage=\(snapshot.worstPct)")
+                for quota in snapshot.quotas {
+                    print("  \(quota.utilizationPct)%  \(quota.label)  reset=\(quota.resetsAt.map { "\($0)" } ?? "-")")
+                }
+                if let stale = snapshot.stale { print("stale=\(stale)") }
+                exit(snapshot.state == .ok ? EXIT_SUCCESS : EXIT_FAILURE)
+            }
+            RunLoop.main.run()
+            return
+        }
         if CommandLine.arguments.contains("--debug-codex") {
             Task {
                 let snapshot = await CodexUsageProvider().fetchUsage()

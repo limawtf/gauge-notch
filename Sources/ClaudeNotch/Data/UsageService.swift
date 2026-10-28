@@ -48,7 +48,7 @@ final class UsageService: ObservableObject {
     /// disparem 2 fetches ao mesmo tempo (e um mais lento sobrescrever o resultado do outro).
     private var inFlightRefresh: Task<Void, Never>?
     private let externalProviders: [any AIUsageProvider] = [
-        GrokUsageProvider(), CodexUsageProvider(), AntigravityUsageProvider()
+        GrokUsageProvider(), CodexUsageProvider(), AntigravityUsageProvider(), KimiUsageProvider()
     ]
     private var externalLastRefresh: [AIProviderID: Date] = [:]
     private var externalInFlight: Task<Void, Never>?

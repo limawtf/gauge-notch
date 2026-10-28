@@ -246,6 +246,9 @@ enum SnapshotRenderer {
                                       state: .ok, stale: nil, fetchedAt: Date()),
                 ProviderUsageSnapshot(id: .antigravity, planLabel: "Pro", accountLabel: nil,
                                       quotas: [ProviderQuota(id: "pro", label: "Gemini Pro", utilizationPct: 9, resetsAt: reset5h)],
+                                      state: .ok, stale: nil, fetchedAt: Date()),
+                ProviderUsageSnapshot(id: .kimi, planLabel: "Kimi Code", accountLabel: nil,
+                                      quotas: [ProviderQuota(id: "5h", label: "5h (sessao)", utilizationPct: 48, resetsAt: reset5h)],
                                       state: .ok, stale: nil, fetchedAt: Date())
             ]),
             ("96% vermelho", snap(fiveHour: 41, sevenDay: 96, state: .ok), []),

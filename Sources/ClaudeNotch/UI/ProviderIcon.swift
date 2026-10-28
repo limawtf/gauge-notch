@@ -28,6 +28,8 @@ struct ProviderIcon: View {
             CodexMark().stroke(color, style: StrokeStyle(lineWidth: max(1.15, size * 0.105), lineCap: .round, lineJoin: .round))
         } else if provider == .grok {
             GrokMark().stroke(color, style: StrokeStyle(lineWidth: max(1.2, size * 0.11), lineCap: .round, lineJoin: .round))
+        } else if provider == .kimi {
+            KimiMark().stroke(color, style: StrokeStyle(lineWidth: max(1.2, size * 0.11), lineCap: .round, lineJoin: .round))
         } else {
             GeminiMark().fill(color)
         }
@@ -73,6 +75,19 @@ struct CodexMark: Shape {
             path.move(to: a)
             path.addQuadCurve(to: b, control: control)
         }
+        return path
+    }
+}
+
+struct KimiMark: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let stem = rect.minX + rect.width * 0.2
+        path.move(to: CGPoint(x: stem, y: rect.minY + rect.height * 0.08))
+        path.addLine(to: CGPoint(x: stem, y: rect.maxY - rect.height * 0.08))
+        path.move(to: CGPoint(x: rect.maxX - rect.width * 0.14, y: rect.minY + rect.height * 0.08))
+        path.addLine(to: CGPoint(x: stem, y: rect.midY))
+        path.addLine(to: CGPoint(x: rect.maxX - rect.width * 0.14, y: rect.maxY - rect.height * 0.08))
         return path
     }
 }

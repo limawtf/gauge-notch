@@ -5,6 +5,7 @@ enum AIProviderID: String, CaseIterable, Codable, Identifiable {
     case grok
     case codex
     case antigravity
+    case kimi
 
     var id: String { rawValue }
 
@@ -14,6 +15,7 @@ enum AIProviderID: String, CaseIterable, Codable, Identifiable {
         case .grok: "Grok"
         case .codex: "Codex"
         case .antigravity: "Antigravity"
+        case .kimi: "Kimi"
         }
     }
 }
