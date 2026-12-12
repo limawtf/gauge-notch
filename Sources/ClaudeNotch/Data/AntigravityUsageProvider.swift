@@ -9,17 +9,26 @@ struct AntigravityUsageProvider: AIUsageProvider {
     }
 
     func fetchUsage() async -> ProviderUsageSnapshot {
-        let credential = cliCredential()
-        if let credential {
-            do {
-                return try await fetchCLISnapshot(credential: credential)
-            } catch {
-                if processInfo() == nil {
-                    return unavailable(.offline, "Quotas do Antigravity indisponiveis")
+        // So LE o token do CLI, nunca renova (mesma regra de Grok/Kimi/Codex): o `agy`
+        // renova sozinho quando roda. Sem token valido cai no language server local.
+        var cliFailure: (state: UsageState, reason: String)?
+        if let credential = cliCredential() {
+            if Self.isExpired(credential.token.expiry) {
+                cliFailure = (.offline, "Antigravity parado, abra o agy pra atualizar")
+            } else {
+                do {
+                    return try Self.parseCloudCodeResponse(
+                        try await fetchCloudCodeData(accessToken: credential.token.accessToken)
+                    )
+                } catch AntigravityError.httpStatus(let code) where code == 401 || code == 403 {
+                    cliFailure = (.expired, "Login do Antigravity expirou, abra o agy")
+                } catch {
+                    cliFailure = (.offline, "Quotas do Antigravity indisponiveis")
                 }
             }
         }
         guard let process = processInfo() else {
+            if let cliFailure { return unavailable(cliFailure.state, cliFailure.reason) }
             return unavailable(.noToken, "Faça login no Antigravity CLI")
         }
         do {
@@ -35,15 +44,20 @@ struct AntigravityUsageProvider: AIUsageProvider {
         }
     }
 
+    /// Vencido (ou a menos de 30 s de vencer) pelo `expiry` do keychain do CLI.
+    /// Sem `expiry` legivel conta como valido: o servidor responde 401 se nao for.
+    static func isExpired(_ expiry: String?, now: Date = Date()) -> Bool {
+        guard let date = expiry.flatMap(parseDate) else { return false }
+        return date.timeIntervalSince(now) < 30
+    }
+
     private struct CLICredential: Decodable {
         struct Token: Decodable {
             let accessToken: String
-            let refreshToken: String?
             let expiry: String?
 
             enum CodingKeys: String, CodingKey {
                 case accessToken = "access_token"
-                case refreshToken = "refresh_token"
                 case expiry
             }
         }
@@ -71,22 +85,6 @@ struct AntigravityUsageProvider: AIUsageProvider {
         return try? JSONDecoder().decode(CLICredential.self, from: stored)
     }
 
-    private func fetchCLISnapshot(credential: CLICredential) async throws -> ProviderUsageSnapshot {
-        var accessToken = credential.token.accessToken
-        if let expiry = credential.token.expiry.flatMap(Self.parseDate),
-           expiry.timeIntervalSinceNow < 60,
-           let refreshToken = credential.token.refreshToken {
-            accessToken = try await refreshAccessToken(refreshToken)
-        }
-        do {
-            return try Self.parseCloudCodeResponse(try await fetchCloudCodeData(accessToken: accessToken))
-        } catch AntigravityError.httpStatus(401) {
-            guard let refreshToken = credential.token.refreshToken else { throw AntigravityError.noResponse }
-            accessToken = try await refreshAccessToken(refreshToken)
-            return try Self.parseCloudCodeResponse(try await fetchCloudCodeData(accessToken: accessToken))
-        }
-    }
-
     private func fetchCloudCodeData(accessToken: String) async throws -> Data {
         guard let url = URL(string: "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels") else {
             throw AntigravityError.noResponse
@@ -102,32 +100,6 @@ struct AntigravityUsageProvider: AIUsageProvider {
         guard let http = response as? HTTPURLResponse else { throw AntigravityError.noResponse }
         guard http.statusCode == 200 else { throw AntigravityError.httpStatus(http.statusCode) }
         return data
-    }
-
-    private func refreshAccessToken(_ refreshToken: String) async throws -> String {
-        guard let url = URL(string: "https://oauth2.googleapis.com/token") else {
-            throw AntigravityError.noResponse
-        }
-        var components = URLComponents()
-        // Installed-app OAuth identifiers are public protocol metadata (the same client used
-        // by Antigravity); user credentials remain exclusively in Keychain/in memory.
-        components.queryItems = [
-            URLQueryItem(name: "client_id", value: "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"),
-            URLQueryItem(name: "client_secret", value: "GOCSPX-REMOVIDO"),
-            URLQueryItem(name: "refresh_token", value: refreshToken),
-            URLQueryItem(name: "grant_type", value: "refresh_token")
-        ]
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = timeout
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        request.httpBody = components.percentEncodedQuery?.data(using: .utf8)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-              let token = try JSONDecoder().decode(TokenRefreshResponse.self, from: data).accessToken.nilIfEmpty else {
-            throw AntigravityError.noResponse
-        }
-        return token
     }
 
     private struct RunningProcess {
@@ -306,24 +278,12 @@ struct AntigravityUsageProvider: AIUsageProvider {
     }
 }
 
-private struct TokenRefreshResponse: Decodable {
-    let accessToken: String
-
-    enum CodingKeys: String, CodingKey {
-        case accessToken = "access_token"
-    }
-}
-
 private struct CloudCodeResponse: Decodable {
     let models: [String: CloudCodeModel]
 }
 
 private struct CloudCodeModel: Decodable {
     let quotaInfo: AntigravityQuotaInfo?
-}
-
-private extension String {
-    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
 private final class LocalhostTrustDelegate: NSObject, URLSessionDelegate, @unchecked Sendable {

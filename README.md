@@ -58,16 +58,16 @@ _A faixa compacta: o pior % colado no notch, ou um dot cinza quando o dado não 
 2. **Limites.** `GET /api/oauth/usage` (header `anthropic-beta: oauth-2025-04-20`) alimenta os medidores. `GET /api/oauth/profile` resolve o tier (Max 5x / 20x).
 3. **Sessões ativas.** A página Consumo lê `claude agents --json` (fonte oficial das sessões interativas) e enriquece cada uma com um scan incremental dos `.jsonl` do Claude Code (contexto, tokens, modelo) e o custo via `ccusage`.
 4. **Codex.** Consulta `codex app-server` em sandbox `read-only`/`untrusted`; não lê nem altera `~/.codex/auth.json`.
-5. **Antigravity.** Lê a sessão do Antigravity CLI no Keychain e consulta as quotas oficiais do Cloud Code mesmo com o IDE fechado. O language server local continua como fallback. Uma lista longa de modelos (20+) entra colapsada com **Ver mais**, pra o rodapé do painel continuar clicável.
+5. **Antigravity.** Lê a sessão do Antigravity CLI no Keychain e consulta as quotas oficiais do Cloud Code mesmo com o IDE fechado, enquanto o token do CLI estiver válido (o `agy` renova sozinho quando roda). O language server local continua como fallback. Uma lista longa de modelos (20+) entra colapsada com **Ver mais**, pra o rodapé do painel continuar clicável.
 6. **Grok.** Lê `~/.grok/auth.json` (login do Grok CLI) e consulta `cli-chat-proxy.grok.com/v1/billing?format=credits` — o mesmo endpoint do Grok CLI / [ClaudeBar](https://github.com/tddworks/ClaudeBar): janela semanal + limites por produto (Build / Imagine / Voice). Sem `format=credits` a API só devolve cota em dólar (SuperGrok chega zerada).
 
 Tudo local, tudo sob demanda. O painel só faz trabalho quando está aberto.
 
 ## Privacidade e segurança
 
-- As conexões de usage são restritas a `api.anthropic.com`, `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com`, `cli-chat-proxy.grok.com`, `auth.x.ai` e ao language server do Antigravity em `127.0.0.1`; updates continuam consultando o GitHub.
+- As conexões de usage são restritas a `api.anthropic.com`, `cloudcode-pa.googleapis.com`, `cli-chat-proxy.grok.com`, `api.kimi.com` (ou o `base_url` do kimi-code) e ao language server do Antigravity em `127.0.0.1`; updates continuam consultando o GitHub.
 - Os subprocessos são `security` (Keychain), `claude` (sessões), `ccusage` (custo), `codex app-server` em modo read-only e `pgrep`/`lsof` para localizar somente o language server local do Antigravity.
-- O Gauge nunca grava nem imprime tokens de Codex/Antigravity. Se o access token do Antigravity expirar, ele usa o refresh token somente em memória.
+- O Gauge só lê os tokens dos CLIs (Codex, Grok, Kimi, Antigravity): nunca grava, imprime nem renova. Renovar por fora queimaria o login do próprio CLI. Token vencido aparece como desatualizado até o CLI renovar.
 - O endpoint de uso é de metadados: os números são exatos e **não descontam** da sua cota.
 - Nada é enviado pra lugar nenhum. Sem analytics, sem crash reporter, sem telemetria.
 

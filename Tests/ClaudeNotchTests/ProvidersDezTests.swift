@@ -192,3 +192,24 @@ struct ProvidersDezTests {
         #expect(ProviderIconLoader.iconURL(for: .claude, in: missing) == nil)
     }
 }
+
+@Suite("Antigravity so le o token do CLI")
+struct AntigravityTokenTests {
+    let now = Date(timeIntervalSince1970: 1_800_000_000) // 2027-01-15T08:00:00Z
+
+    @Test func vencidoPeloExpiryComMicrossegundos() {
+        // formato real do keychain do agy: 6 casas + offset
+        #expect(AntigravityUsageProvider.isExpired("2027-01-15T04:59:00.439821-03:00", now: now))
+        #expect(!AntigravityUsageProvider.isExpired("2027-01-15T05:30:00.439821-03:00", now: now))
+    }
+
+    @Test func margemDe30Segundos() {
+        #expect(AntigravityUsageProvider.isExpired("2027-01-15T08:00:20Z", now: now))
+        #expect(!AntigravityUsageProvider.isExpired("2027-01-15T08:01:00Z", now: now))
+    }
+
+    @Test func semExpiryContaComoValido() {
+        #expect(!AntigravityUsageProvider.isExpired(nil, now: now))
+        #expect(!AntigravityUsageProvider.isExpired("lixo", now: now))
+    }
+}
