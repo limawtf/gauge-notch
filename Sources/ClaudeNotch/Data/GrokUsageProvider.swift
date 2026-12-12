@@ -7,9 +7,9 @@ struct GrokCredential: Equatable {
     let clientID: String?
     let expiresAt: Date?
 
-    var isExpiringSoon: Bool {
+    var isExpired: Bool {
         guard let expiresAt else { return false }
-        return expiresAt.timeIntervalSinceNow < 60
+        return expiresAt <= Date()
     }
 }
 
@@ -22,7 +22,6 @@ struct GrokUsageProvider: AIUsageProvider {
     private let billingURL = URL(string: "https://cli-chat-proxy.grok.com/v1/billing?format=credits")!
     private let userURL = URL(string: "https://cli-chat-proxy.grok.com/v1/user")!
     private let settingsURL = URL(string: "https://cli-chat-proxy.grok.com/v1/settings")!
-    private let tokenURL = URL(string: "https://auth.x.ai/oauth2/token")!
 
     init(authURL: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".grok/auth.json")) {
         self.authURL = authURL
@@ -32,23 +31,23 @@ struct GrokUsageProvider: AIUsageProvider {
         credential() != nil || BinaryLocator.find("grok") != nil
     }
 
+    /// So LE o token do CLI, nunca usa o refresh_token: o refresh da x.ai rotaciona e o
+    /// Gauge nao persiste o novo, entao renovar aqui queimava o login do proprio CLI (o
+    /// auth.json virou `{}` em 03/dez depois de um invalid_grant). Quem renova e o CLI.
     func fetchUsage() async -> ProviderUsageSnapshot {
-        guard var cred = credential() else {
+        guard let cred = credential() else {
+            // Arquivo existe mas sem token = o CLI esvaziou depois de perder a sessao.
+            if FileManager.default.fileExists(atPath: authURL.path) {
+                return unavailable(.expired, "Grok deslogado, rode grok login")
+            }
             return unavailable(.noToken, "Faca login no Grok CLI")
         }
-        if cred.isExpiringSoon, let refresh = cred.refreshToken, let clientID = cred.clientID {
-            if let refreshed = try? await refreshAccessToken(refresh, clientID: clientID) {
-                cred.accessToken = refreshed
-            }
+        if cred.isExpired {
+            return unavailable(.expired, "Sessao do Grok expirou, abra o Grok CLI")
         }
         do {
             return try await loadSnapshot(token: cred.accessToken, fallbackEmail: cred.email)
         } catch GrokError.httpStatus(let code) where code == 401 || code == 403 {
-            if let refresh = cred.refreshToken, let clientID = cred.clientID,
-               let refreshed = try? await refreshAccessToken(refresh, clientID: clientID),
-               let snapshot = try? await loadSnapshot(token: refreshed, fallbackEmail: cred.email) {
-                return snapshot
-            }
             return unavailable(.expired, "Token expirado, abra o Grok CLI")
         } catch {
             return unavailable(.offline, "Grok indisponivel")
@@ -226,32 +225,6 @@ struct GrokUsageProvider: AIUsageProvider {
         try? await get(url, token: token)
     }
 
-    private func refreshAccessToken(_ refreshToken: String, clientID: String) async throws -> String {
-        var request = URLRequest(url: tokenURL)
-        request.httpMethod = "POST"
-        request.timeoutInterval = timeout
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        let body = [
-            "grant_type": "refresh_token",
-            "refresh_token": refreshToken,
-            "client_id": clientID
-        ]
-        request.httpBody = body
-            .map { key, value in
-                let encoded = value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? value
-                return "\(key)=\(encoded)"
-            }
-            .joined(separator: "&")
-            .data(using: .utf8)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-              let token = (try? JSONDecoder().decode(GrokTokenRefreshResponse.self, from: data))?.accessToken.nilIfEmpty
-        else {
-            throw GrokError.noResponse
-        }
-        return token
-    }
-
     private func unavailable(_ state: UsageState, _ reason: String) -> ProviderUsageSnapshot {
         ProviderUsageSnapshot(id: id, planLabel: "", accountLabel: nil, quotas: [], state: state, stale: reason, fetchedAt: nil)
     }
@@ -273,14 +246,6 @@ private struct GrokSettingsResponse: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case subscriptionTierDisplay = "subscription_tier_display"
-    }
-}
-
-private struct GrokTokenRefreshResponse: Decodable {
-    let accessToken: String
-
-    enum CodingKeys: String, CodingKey {
-        case accessToken = "access_token"
     }
 }
 

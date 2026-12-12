@@ -77,22 +77,29 @@ enum QuotaPresentation {
 }
 
 /// `gemini-3-pro` -> `Gemini 3 Pro`. Rotulos que ja tem espaco (ex. "Gemini 3 Pro")
-/// passam intactos.
+/// passam intactos. Numeros curtos seguidos sao versao: `claude-opus-5-5-high` ->
+/// `Claude Opus 5.5 High` (antes saia "5 5"). Data/ID longo (`20250929`, `23310`) nao
+/// gruda na versao.
 func humanizeQuotaLabel(_ raw: String) -> String {
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return raw }
     if trimmed.contains(where: \.isWhitespace) { return trimmed }
-    return trimmed
-        .replacingOccurrences(of: "_", with: "-")
-        .split(separator: "-")
-        .map { part -> String in
-            let s = String(part)
-            if s.contains(where: \.isLetter) {
-                return s.prefix(1).uppercased() + s.dropFirst()
-            }
-            return s
+    func isShortNumber(_ s: String) -> Bool { !s.isEmpty && s.count <= 2 && s.allSatisfy(\.isNumber) }
+    func isVersion(_ s: String) -> Bool {
+        let segments = s.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+        return !segments.isEmpty && segments.allSatisfy(isShortNumber)
+    }
+    var out: [String] = []
+    for part in trimmed.replacingOccurrences(of: "_", with: "-").split(separator: "-").map(String.init) {
+        if isShortNumber(part), let last = out.last, isVersion(last) {
+            out[out.count - 1] = last + "." + part
+        } else if part.contains(where: \.isLetter) {
+            out.append(part.prefix(1).uppercased() + part.dropFirst())
+        } else {
+            out.append(part)
         }
-        .joined(separator: " ")
+    }
+    return out.joined(separator: " ")
 }
 
 /// Liga providers novos (ex. Grok) uma vez no upgrade, sem religar o que o usuario

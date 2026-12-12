@@ -30,7 +30,24 @@ struct CodexUsageProvider: AIUsageProvider {
         BinaryLocator.find("codex")
     }
 
+    /// Erro JSON-RPC do app-server (ex. 401 token_expired, "refresh token was already
+    /// used") vira estado de login, nao "sem limites ainda". Livre pra testar.
+    static func classifyError(_ response: [String: Any]) -> (state: UsageState, reason: String)? {
+        guard let error = response["error"] as? [String: Any] else { return nil }
+        let message = (error["message"] as? String) ?? ""
+        let lower = message.lowercased()
+        let loginMarkers = ["401", "token_expired", "unauthorized", "sign in again", "log out and sign in", "refresh token"]
+        if loginMarkers.contains(where: lower.contains) {
+            return (.expired, "Login do Codex expirou, rode codex login")
+        }
+        let short = message.split(separator: "\n").first.map(String.init) ?? ""
+        return (.offline, short.isEmpty ? "Codex indisponivel" : "Codex: " + String(short.prefix(60)))
+    }
+
     private func map(_ response: [String: Any]) -> ProviderUsageSnapshot {
+        if let failure = Self.classifyError(response) {
+            return unavailable(failure.state, reason: failure.reason)
+        }
         let result = response["result"] as? [String: Any]
         let limits = result?["rateLimits"] as? [String: Any]
         var quotas: [ProviderQuota] = []

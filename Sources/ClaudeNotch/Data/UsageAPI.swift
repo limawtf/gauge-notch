@@ -41,6 +41,9 @@ struct UsageResponse: Codable, Equatable {
     let sevenDayOpus: UsageNode?
     let sevenDaySonnet: UsageNode?
     let extraUsage: ExtraUsageNode?
+    /// Formato novo (dez/2026): `five_hour` passou a vir null e os limites moram aqui,
+    /// inclusive o semanal por modelo (`weekly_scoped`). Ver `resolveGauges`.
+    var limits: [LimitNode]? = nil
 
     enum CodingKeys: String, CodingKey {
         case fiveHour = "five_hour"
@@ -48,6 +51,54 @@ struct UsageResponse: Codable, Equatable {
         case sevenDayOpus = "seven_day_opus"
         case sevenDaySonnet = "seven_day_sonnet"
         case extraUsage = "extra_usage"
+        case limits
+    }
+}
+
+extension UsageResponse {
+    /// Decode tolerante: um `limits[]` com formato inesperado vira nil e item que nao
+    /// decodifica e descartado sozinho, nunca derruba os campos legados (que alimentam o
+    /// painel desde sempre).
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        fiveHour = try? c.decodeIfPresent(UsageNode.self, forKey: .fiveHour)
+        sevenDay = try? c.decodeIfPresent(UsageNode.self, forKey: .sevenDay)
+        sevenDayOpus = try? c.decodeIfPresent(UsageNode.self, forKey: .sevenDayOpus)
+        sevenDaySonnet = try? c.decodeIfPresent(UsageNode.self, forKey: .sevenDaySonnet)
+        extraUsage = try? c.decodeIfPresent(ExtraUsageNode.self, forKey: .extraUsage)
+        limits = (try? c.decodeIfPresent([LossyLimit].self, forKey: .limits))?.compactMap(\.value)
+    }
+}
+
+/// Um item de `limits[]`. Tudo opcional: kinds novos chegam sem aviso.
+struct LimitNode: Codable, Equatable {
+    struct Scope: Codable, Equatable {
+        struct Model: Codable, Equatable {
+            let displayName: String?
+            enum CodingKeys: String, CodingKey { case displayName = "display_name" }
+        }
+        let model: Model?
+    }
+
+    let kind: String?
+    let percent: Double?
+    let percentPrecise: Double?
+    let resetsAt: String?
+    let isActive: Bool?
+    let scope: Scope?
+
+    enum CodingKeys: String, CodingKey {
+        case kind, percent, scope
+        case percentPrecise = "percent_precise"
+        case resetsAt = "resets_at"
+        case isActive = "is_active"
+    }
+}
+
+private struct LossyLimit: Decodable {
+    let value: LimitNode?
+    init(from decoder: Decoder) throws {
+        value = try? LimitNode(from: decoder)
     }
 }
 

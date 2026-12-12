@@ -119,9 +119,9 @@ struct PanelView: View {
     private var content: some View {
         switch providerSnapshot.state {
         case .noToken:
-            statusMessage("Faca login no \(providerSnapshot.id.displayName) CLI")
+            statusMessage(providerStatusText(fallback: "Faca login no \(providerSnapshot.id.displayName) CLI"))
         case .expired:
-            statusMessage("Token expirado, abra o \(providerSnapshot.id.displayName) CLI")
+            statusMessage(providerStatusText(fallback: "Token expirado, abra o \(providerSnapshot.id.displayName) CLI"))
         case .offline, .ok:
             providerGauges
         }
@@ -183,6 +183,13 @@ struct PanelView: View {
             }
         }
         .padding(.bottom, 14)
+    }
+
+    /// Provedor externo traz o motivo acionavel no `stale` (ex. "Grok deslogado, rode grok
+    /// login"). No Claude o stale e o codigo HTTP, entao fica a frase generica.
+    private func providerStatusText(fallback: String) -> String {
+        guard providerSnapshot.id != .claude, let stale = providerSnapshot.stale, !stale.isEmpty else { return fallback }
+        return stale
     }
 
     private var emptyQuotaMessage: String {

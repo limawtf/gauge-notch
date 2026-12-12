@@ -9,9 +9,11 @@ struct UsageOutcome: Equatable {
 }
 
 /// True se o reset da janela de 5h ja passou (cache ficou obsoleto: a janela virou).
-/// Livre (nao-privada) pra ser testada isoladamente (porta de `_reset_passed`).
+/// Livre (nao-privada) pra ser testada isoladamente (porta de `_reset_passed`). Com
+/// `five_hour` null (formato de dez/2026), olha o `limits[]` de kind `session`.
 func fiveHourResetPassed(_ resp: UsageResponse, now: Date = Date()) -> Bool {
-    guard let iso = resp.fiveHour?.resetsAt, let date = parseISO8601(iso) else { return false }
+    let iso = resp.fiveHour?.resetsAt ?? resp.limits?.first { $0.kind == "session" }?.resetsAt
+    guard let date = parseISO8601(iso) else { return false }
     return date <= now
 }
 
@@ -244,17 +246,19 @@ final class UsageService: ObservableObject {
         let profile = await loadProfile(token: creds.accessToken, allowFetch: outcome.staleReason == nil)
         let plan = planLabel(tier: profile?.tier, fallback: creds.subscriptionType)
 
+        let gauges = resolveGauges(resp)
         snapshot = UsageSnapshot(
-            fiveHour: gauge(resp.fiveHour),
-            sevenDay: gauge(resp.sevenDay),
-            opus: gauge(resp.sevenDayOpus),
-            sonnet: gauge(resp.sevenDaySonnet),
+            fiveHour: gauges.fiveHour,
+            sevenDay: gauges.sevenDay,
+            opus: gauges.opus,
+            sonnet: gauges.sonnet,
             planLabel: plan,
             stale: outcome.staleReason,
             state: state,
             fetchedAt: Date(),
             account: account,
-            extraUsage: resp.extraUsage
+            extraUsage: resp.extraUsage,
+            scoped: gauges.scoped
         )
         providerSnapshots[.claude] = snapshot.providerSnapshot
         await externalRefresh
@@ -288,7 +292,7 @@ final class UsageService: ObservableObject {
             }
             for await result in group {
                 if let result {
-                    providerSnapshots[result.id] = result
+                    providerSnapshots[result.id] = mergeExternalSnapshot(new: result, previous: providerSnapshots[result.id])
                     externalLastRefresh[result.id] = Date()
                 }
             }
@@ -376,14 +380,5 @@ final class UsageService: ObservableObject {
             return decoded
         }
         return nil
-    }
-
-    // MARK: - Mapeamento
-
-    private func gauge(_ node: UsageNode?) -> Gauge? {
-        guard let node, let utilization = node.utilization else { return nil }
-        // .toNearestOrEven casa com o round() do Python (round-half-to-even) do plugin de origem,
-        // senao um valor .5 exato (ex. 62.5) arredonda pra lados diferentes nos dois.
-        return Gauge(utilizationPct: Int(utilization.rounded(.toNearestOrEven)), resetsAt: parseISO8601(node.resetsAt))
     }
 }

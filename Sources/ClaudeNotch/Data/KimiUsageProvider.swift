@@ -5,22 +5,22 @@ struct KimiCredential: Equatable {
     let refreshToken: String?
     let expiresAt: Date?
 
-    var isExpiringSoon: Bool {
+    var isExpired: Bool {
         guard let expiresAt else { return false }
-        return expiresAt.timeIntervalSinceNow < 60
+        return expiresAt <= Date()
     }
 }
 
 /// Kimi Code (api.kimi.ai/.com): o CLI grava OAuth em ~/.kimi-code/credentials/*.json e
 /// mede quota em `GET {base_url}/usages` (mesma chamada do `/usage` do CLI). base_url e
-/// oauth_host vem do ~/.kimi-code/config.toml; refresh e em-memoria (quem persiste e o CLI).
+/// vem do ~/.kimi-code/config.toml. So LE o access_token (dura 15 min): o refresh do Kimi
+/// rotaciona e quem persiste o par novo (com lock) e o CLI, entao renovar aqui queimava o
+/// refresh_token dele.
 struct KimiUsageProvider: AIUsageProvider {
     let id: AIProviderID = .kimi
     private let timeout: TimeInterval = 8
     private let credentialsDir: URL
     private let configURL: URL
-    /// client_id publico do fluxo device-code do Kimi Code CLI (constante do binario).
-    private let clientID = "17e5f671-d194-4dfb-9706-5516cb48c098"
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
         self.credentialsDir = home.appendingPathComponent(".kimi-code/credentials")
@@ -32,22 +32,16 @@ struct KimiUsageProvider: AIUsageProvider {
     }
 
     func fetchUsage() async -> ProviderUsageSnapshot {
-        guard var cred = credential() else {
+        guard let cred = credential() else {
             return unavailable(.noToken, "Faca login no Kimi CLI")
         }
-        if cred.isExpiringSoon, let refresh = cred.refreshToken,
-           let refreshed = try? await refreshAccessToken(refresh) {
-            cred.accessToken = refreshed
+        if cred.isExpired {
+            return unavailable(.expired, "Kimi sem sessao ativa, abra o kimi (ou /login)")
         }
         do {
             return try await loadSnapshot(token: cred.accessToken)
         } catch KimiError.httpStatus(let code) where code == 401 || code == 403 {
-            if let refresh = cred.refreshToken,
-               let refreshed = try? await refreshAccessToken(refresh),
-               let snapshot = try? await loadSnapshot(token: refreshed) {
-                return snapshot
-            }
-            return unavailable(.expired, "Token expirado, rode /login no Kimi CLI")
+            return unavailable(.expired, "Token expirado, abra o kimi (ou /login)")
         } catch {
             return unavailable(.offline, "Kimi indisponivel")
         }
@@ -64,19 +58,12 @@ struct KimiUsageProvider: AIUsageProvider {
         URL(string: "\(configuredBaseURL())/usages") ?? URL(string: "https://api.kimi.com/coding/v1/usages")!
     }
 
-    private func tokenURL() -> URL {
-        URL(string: "\(configuredOAuthHost())/api/oauth/token") ?? URL(string: "https://auth.kimi.com/api/oauth/token")!
-    }
-
     /// Primeira `base_url` do config.toml e a do provider principal (search/fetch vem depois
     /// e compartilham o mesmo host). Sem config, cai no default global do CLI.
     private func configuredBaseURL() -> String {
         configuredValue("base_url") ?? "https://api.kimi.com/coding/v1"
     }
 
-    private func configuredOAuthHost() -> String {
-        configuredValue("oauth_host") ?? "https://auth.kimi.com"
-    }
 
     /// Extrai so o valor entre aspas de `chave = "valor"`: casa a chave exata (nao prefixo
     /// como `base_url_extra`) e ignora comentario inline (`"..." # nota`).
@@ -194,33 +181,6 @@ struct KimiUsageProvider: AIUsageProvider {
         guard let http = response as? HTTPURLResponse else { throw KimiError.noResponse }
         guard http.statusCode == 200 else { throw KimiError.httpStatus(http.statusCode) }
         return data
-    }
-
-    private func refreshAccessToken(_ refreshToken: String) async throws -> String {
-        var request = URLRequest(url: tokenURL())
-        request.httpMethod = "POST"
-        request.timeoutInterval = timeout
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        let body = [
-            "client_id": clientID,
-            "grant_type": "refresh_token",
-            "refresh_token": refreshToken
-        ]
-        request.httpBody = body
-            .map { key, value in
-                let encoded = value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? value
-                return "\(key)=\(encoded)"
-            }
-            .joined(separator: "&")
-            .data(using: .utf8)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let token = (root["access_token"] as? String)?.nilIfEmpty
-        else {
-            throw KimiError.noResponse
-        }
-        return token
     }
 
     private func unavailable(_ state: UsageState, _ reason: String) -> ProviderUsageSnapshot {

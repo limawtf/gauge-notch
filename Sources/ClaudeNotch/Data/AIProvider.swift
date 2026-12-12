@@ -61,6 +61,9 @@ extension UsageSnapshot {
         if let sonnet {
             quotas.append(ProviderQuota(id: "sonnet", label: "Semanal Sonnet", utilizationPct: sonnet.utilizationPct, resetsAt: sonnet.resetsAt))
         }
+        for item in scoped {
+            quotas.append(ProviderQuota(id: "scoped-\(item.label.lowercased())", label: item.label, utilizationPct: item.gauge.utilizationPct, resetsAt: item.gauge.resetsAt))
+        }
         return ProviderUsageSnapshot(
             id: .claude,
             planLabel: planLabel,
@@ -71,4 +74,17 @@ extension UsageSnapshot {
             fetchedAt: fetchedAt
         )
     }
+}
+
+/// Falha transitoria (`.offline`: rede caiu, 5xx) de provedor externo nao apaga o ultimo
+/// valor bom: segue mostrando as cotas antigas como `.offline` (badge "cached") com o motivo
+/// novo. Login vencido (`.expired`) e deslogado (`.noToken`) passam direto: o usuario
+/// precisa ver o aviso e o icone cinza, nao um numero velho.
+func mergeExternalSnapshot(new: ProviderUsageSnapshot, previous: ProviderUsageSnapshot?) -> ProviderUsageSnapshot {
+    guard new.state == .offline, new.quotas.isEmpty,
+          let previous, previous.id == new.id, !previous.quotas.isEmpty else { return new }
+    var kept = previous
+    kept.state = .offline
+    kept.stale = new.stale ?? previous.stale
+    return kept
 }

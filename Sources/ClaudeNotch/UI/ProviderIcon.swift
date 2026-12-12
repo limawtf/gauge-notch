@@ -36,13 +36,40 @@ struct ProviderIcon: View {
     }
 }
 
-private enum ProviderIconLoader {
+/// Acha os PNG dos provedores sem `Bundle.module`: o accessor gerado pelo SwiftPM da
+/// fatalError quando o bundle nao esta na raiz do .app nem no caminho absoluto do `.build`
+/// (o make-app.sh poe em Contents/Resources e o `.build` some no clean). Sem bundle, nil e
+/// o icone cai nas marcas desenhadas (Shape) abaixo, nunca derruba o app.
+enum ProviderIconLoader {
+    static let bundleName = "ClaudeNotch_ClaudeNotch.bundle"
+
+    static let resourceDirectory: URL? = locateResourceDirectory(
+        resourceURL: Bundle.main.resourceURL,
+        bundleURL: Bundle.main.bundleURL,
+        executableURL: Bundle.main.executableURL
+    )
+
+    /// Ordem: Contents/Resources (app empacotado) -> raiz do bundle -> pasta do executavel
+    /// (`swift run`/`swift build`). Pura sobre as URLs, testavel sem .app. Nao usa
+    /// `Bundle(url:)`: o bundle do SwiftPM no macOS e uma pasta plana sem Info.plist.
+    static func locateResourceDirectory(resourceURL: URL?, bundleURL: URL?, executableURL: URL?) -> URL? {
+        let candidates = [resourceURL, bundleURL, executableURL?.deletingLastPathComponent()]
+            .compactMap { $0?.appendingPathComponent(bundleName) }
+        return candidates.first { url in
+            var isDir: ObjCBool = false
+            return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
+        }
+    }
+
+    static func iconURL(for provider: AIProviderID, in directory: URL?) -> URL? {
+        guard let directory else { return nil }
+        let url = directory.appendingPathComponent("ProviderIcons/\(provider.rawValue).png")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     static func image(for provider: AIProviderID) -> NSImage? {
-        guard let url = Bundle.module.url(
-            forResource: provider.rawValue,
-            withExtension: "png",
-            subdirectory: "ProviderIcons"
-        ), let image = NSImage(contentsOf: url) else { return nil }
+        guard let url = iconURL(for: provider, in: resourceDirectory),
+              let image = NSImage(contentsOf: url) else { return nil }
         image.isTemplate = true
         return image
     }

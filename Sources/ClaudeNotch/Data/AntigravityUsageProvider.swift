@@ -189,7 +189,7 @@ struct AntigravityUsageProvider: AIUsageProvider {
             process.terminate()
             throw AntigravityError.timeout
         }
-        let data = output.fileHandleForReading.readDataToEndOfFile()
+        let data = (try? output.fileHandleForReading.readToEnd()) ?? Data()
         return String(decoding: data, as: UTF8.self)
     }
 

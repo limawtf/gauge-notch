@@ -24,16 +24,21 @@ struct CompactNotchUsageView: View {
     }
 
     @ViewBuilder private var badge: some View {
-        let active = activeCompactProviders(service.availableProviderSnapshots)
+        let badges = compactBadges(service.availableProviderSnapshots)
 
         HStack(spacing: 5) {
-            ForEach(active) { provider in
+            ForEach(badges) { badge in
                 HStack(spacing: 2.5) {
-                    ProviderIcon(provider: provider.id, color: Theme.color(forPct: provider.worstPct), size: 12)
-                    Text("\(provider.worstPct)%")
-                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                        .foregroundStyle(Theme.color(forPct: provider.worstPct))
+                    if let pct = badge.pct {
+                        ProviderIcon(provider: badge.id, color: Theme.color(forPct: pct), size: 12)
+                        Text("\(pct)%")
+                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.color(forPct: pct))
+                    } else {
+                        ProviderIcon(provider: badge.id, color: Theme.tertiaryText, size: 12)
+                            .accessibilityLabel("\(badge.id.displayName) sem dado")
+                    }
                 }
                 .fixedSize(horizontal: true, vertical: true)
             }

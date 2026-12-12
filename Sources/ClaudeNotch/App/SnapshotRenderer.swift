@@ -111,19 +111,16 @@ enum SnapshotRenderer {
         let profileData = try? Data(contentsOf: dir.appendingPathComponent("profile.json"))
         let profile = profileData.flatMap { try? decoder.decode(ProfileResponse.self, from: $0) }
 
-        func gauge(_ node: UsageNode?) -> Gauge? {
-            guard let node, let util = node.utilization else { return nil }
-            return Gauge(utilizationPct: Int(util.rounded(.toNearestOrEven)),
-                         resetsAt: parseISO8601(node.resetsAt))
-        }
+        let gauges = resolveGauges(usage)
         return UsageSnapshot(
-            fiveHour: gauge(usage.fiveHour),
-            sevenDay: gauge(usage.sevenDay),
-            opus: gauge(usage.sevenDayOpus),
-            sonnet: gauge(usage.sevenDaySonnet),
+            fiveHour: gauges.fiveHour,
+            sevenDay: gauges.sevenDay,
+            opus: gauges.opus,
+            sonnet: gauges.sonnet,
             planLabel: planLabel(tier: profile?.tier, fallback: nil),
             stale: nil, state: .ok, fetchedAt: Date(),
-            account: AccountReader.currentAccount(), extraUsage: usage.extraUsage
+            account: AccountReader.currentAccount(), extraUsage: usage.extraUsage,
+            scoped: gauges.scoped
         )
     }
 
