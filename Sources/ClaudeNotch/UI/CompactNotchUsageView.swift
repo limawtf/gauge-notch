@@ -36,7 +36,7 @@ struct CompactNotchUsageView: View {
                             .monospacedDigit()
                             .foregroundStyle(Theme.color(forPct: pct))
                     } else {
-                        ProviderIcon(provider: badge.id, color: Theme.tertiaryText, size: 12)
+                        ProviderIcon(provider: badge.id, color: Theme.secondaryText, size: 12)
                             .accessibilityLabel("\(badge.id.displayName) sem dado")
                     }
                 }

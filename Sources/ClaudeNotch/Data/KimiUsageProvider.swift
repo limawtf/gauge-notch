@@ -35,8 +35,10 @@ struct KimiUsageProvider: AIUsageProvider {
         guard let cred = credential() else {
             return unavailable(.noToken, "Faca login no Kimi CLI")
         }
+        // Token de 15 min vencido so por tempo = CLI parado, nao login perdido: `.offline`
+        // (fora da faixa, painel mantem o ultimo valor como cached). Cinza so no 401/403.
         if cred.isExpired {
-            return unavailable(.expired, "Kimi sem sessao ativa, abra o kimi (ou /login)")
+            return unavailable(.offline, "Kimi parado, abra o kimi pra atualizar")
         }
         do {
             return try await loadSnapshot(token: cred.accessToken)

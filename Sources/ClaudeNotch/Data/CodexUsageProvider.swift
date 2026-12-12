@@ -36,7 +36,7 @@ struct CodexUsageProvider: AIUsageProvider {
         guard let error = response["error"] as? [String: Any] else { return nil }
         let message = (error["message"] as? String) ?? ""
         let lower = message.lowercased()
-        let loginMarkers = ["401", "token_expired", "unauthorized", "sign in again", "log out and sign in", "refresh token"]
+        let loginMarkers = ["token_expired", "unauthorized", "sign in again", "log out and sign in", "refresh token"]
         if loginMarkers.contains(where: lower.contains) {
             return (.expired, "Login do Codex expirou, rode codex login")
         }

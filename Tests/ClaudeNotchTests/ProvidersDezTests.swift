@@ -142,6 +142,10 @@ struct ProvidersDezTests {
         #expect(result?.reason == "Codex: connection reset")
 
         #expect(CodexUsageProvider.classifyError(["id": 2, "result": [:] as [String: Any]]) == nil)
+
+        // "401" solto (porta, id) nao e login vencido.
+        let port: [String: Any] = ["id": 2, "error": ["message": "connect to 127.0.0.1:4010 failed"]]
+        #expect(CodexUsageProvider.classifyError(port)?.state == .offline)
     }
 
     @Test("credencial vencida e detectada sem tentar refresh")

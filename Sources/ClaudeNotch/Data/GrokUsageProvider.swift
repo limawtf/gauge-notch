@@ -42,8 +42,10 @@ struct GrokUsageProvider: AIUsageProvider {
             }
             return unavailable(.noToken, "Faca login no Grok CLI")
         }
+        // Vencido so por tempo = CLI parado (o CLI renova quando roda): `.offline`, nao
+        // cinza. Login perdido de verdade aparece como 401/403 ou auth.json vazio.
         if cred.isExpired {
-            return unavailable(.expired, "Sessao do Grok expirou, abra o Grok CLI")
+            return unavailable(.offline, "Grok parado, abra o grok pra atualizar")
         }
         do {
             return try await loadSnapshot(token: cred.accessToken, fallbackEmail: cred.email)

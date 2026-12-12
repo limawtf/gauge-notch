@@ -230,9 +230,9 @@ enum SnapshotRenderer {
             )
         }
 
-        // 4 casos: verde, vermelho (pior = semanal alto), offline/stale, sem token. Os 2
-        // ultimos TEM medidores no fiveHour/sevenDay mas o estado nao e .ok -- provam que
-        // `compactUsageStatus` ignora o numero e cai no dot cinza (spec: nunca numero errado).
+        // Casos: multi-IA, vermelho, zero (oculto), offline (cinza: tem medidor mas estado nao
+        // e .ok, entao nunca mostra numero velho) e login vencido (Kimi cinza, Grok sem login
+        // fora).
         let cases: [(String, UsageSnapshot, [ProviderUsageSnapshot])] = [
             ("multi-IA", snap(fiveHour: 21, sevenDay: 14, state: .ok), [
                 ProviderUsageSnapshot(id: .grok, planLabel: "SuperGrok", accountLabel: nil,
@@ -250,7 +250,15 @@ enum SnapshotRenderer {
             ]),
             ("96% vermelho", snap(fiveHour: 41, sevenDay: 96, state: .ok), []),
             ("zero: oculto", snap(fiveHour: 0, sevenDay: 0, state: .ok), []),
-            ("offline: oculto", snap(fiveHour: 21, sevenDay: 14, state: .offline), []),
+            // Claude sem dado bom nao some mais (era o "Claude nem mostra" de dez/2026):
+            // vira icone cinza, sem numero. Login vencido de provedor externo tambem.
+            ("offline: cinza", snap(fiveHour: 21, sevenDay: 14, state: .offline), []),
+            ("login vencido", snap(fiveHour: 33, sevenDay: 12, state: .ok), [
+                ProviderUsageSnapshot(id: .kimi, planLabel: "", accountLabel: nil, quotas: [],
+                                      state: .expired, stale: "Token expirado, abra o kimi (ou /login)", fetchedAt: nil),
+                ProviderUsageSnapshot(id: .grok, planLabel: "", accountLabel: nil, quotas: [],
+                                      state: .noToken, stale: nil, fetchedAt: nil)
+            ]),
         ]
 
         let content = VStack(alignment: .leading, spacing: 16) {
