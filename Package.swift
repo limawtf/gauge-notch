@@ -7,7 +7,7 @@ let package = Package(
         .macOS(.v13)
     ],
     dependencies: [
-        .package(url: "https://github.com/MrKai77/DynamicNotchKit", exact: "1.1.0")
+        .package(path: "Vendor/DynamicNotchKit")
     ],
     targets: [
         .executableTarget(
