@@ -88,8 +88,11 @@ struct PanelView: View {
                         .foregroundStyle(Theme.secondaryText)
                 }
                 Spacer()
-                if providerSnapshot.stale != nil && providerSnapshot.fetchedAt != nil && !providerSnapshot.quotas.isEmpty {
-                    Text("cached")
+                if let stale = providerSnapshot.stale, providerSnapshot.state == .offline || !providerSnapshot.quotas.isEmpty {
+                    // "cached" so' quando ha mesmo um valor cacheado pra mostrar; sem
+                    // nenhum dado, o selo diz o MOTIVO (ex. "429 (busy)") em vez de fingir
+                    // que o painel esta servindo cache. noToken/expired ja explicam no corpo.
+                    Text(providerSnapshot.fetchedAt != nil && !providerSnapshot.quotas.isEmpty ? "cached" : stale)
                         .font(.system(size: 9, weight: .semibold))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
