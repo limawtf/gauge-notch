@@ -9,9 +9,11 @@ struct UsageOutcome: Equatable {
 }
 
 /// True se o reset da janela de 5h ja passou (cache ficou obsoleto: a janela virou).
-/// Livre (nao-privada) pra ser testada isoladamente (porta de `_reset_passed`).
+/// Livre (nao-privada) pra ser testada isoladamente (porta de `_reset_passed`). Com
+/// `five_hour` null (formato de dez/2026), olha o `limits[]` de kind `session`.
 func fiveHourResetPassed(_ resp: UsageResponse, now: Date = Date()) -> Bool {
-    guard let iso = resp.fiveHour?.resetsAt, let date = parseISO8601(iso) else { return false }
+    let iso = resp.fiveHour?.resetsAt ?? resp.limits?.first { $0.kind == "session" }?.resetsAt
+    guard let date = parseISO8601(iso) else { return false }
     return date <= now
 }
 
@@ -30,7 +32,14 @@ func mapUsageError(_ error: Error) -> (reason: String, expired: Bool, retryAfter
 /// Servico de dados: entrega um UsageSnapshot observavel, com cache/TTL e fallback (porta do plugin Python).
 @MainActor
 final class UsageService: ObservableObject {
+    private static let selectedProviderKey = "wtf.lima.gauge.selectedProvider"
+    private static let enabledProvidersKey = "wtf.lima.gauge.enabledProviders"
     @Published private(set) var snapshot: UsageSnapshot = .initial
+    @Published private(set) var providerSnapshots: [AIProviderID: ProviderUsageSnapshot] = [:]
+    @Published var selectedProviderID: AIProviderID = .claude {
+        didSet { UserDefaults.standard.set(selectedProviderID.rawValue, forKey: Self.selectedProviderKey) }
+    }
+    @Published private(set) var enabledProviderIDs: Set<AIProviderID> = Set(AIProviderID.allCases)
 
     private let api: UsageFetching
     private let cache: UsageCache
@@ -48,6 +57,21 @@ final class UsageService: ObservableObject {
     /// Refresh em andamento, se houver. Evita que o timer de 60s e um hover concorrente
     /// disparem 2 fetches ao mesmo tempo (e um mais lento sobrescrever o resultado do outro).
     private var inFlightRefresh: Task<Void, Never>?
+    private let externalProviders: [any AIUsageProvider] = [
+        GrokUsageProvider(), CodexUsageProvider(), AntigravityUsageProvider(), KimiUsageProvider()
+    ]
+    private var externalLastRefresh: [AIProviderID: Date] = [:]
+    private var externalInFlight: Task<Void, Never>?
+    private var externalForcePending = false
+    private static let externalTTL: TimeInterval = 60
+
+    var availableProviderSnapshots: [ProviderUsageSnapshot] {
+        AIProviderID.allCases.compactMap { enabledProviderIDs.contains($0) ? providerSnapshots[$0] : nil }
+    }
+
+    var selectedProviderSnapshot: ProviderUsageSnapshot {
+        providerSnapshots[selectedProviderID] ?? snapshot.providerSnapshot
+    }
 
     /// Cache em memoria da conta logada (leitura sincrona de ~/.claude.json, que so cresce
     /// com o historico do Claude Code). Sem isto, CADA hover no notch (onHoverEnter chama
@@ -77,15 +101,66 @@ final class UsageService: ObservableObject {
         self.api = api
         self.cache = cache
         self.credentialsProvider = credentialsProvider
+        restoreProviderPreferences()
     }
 
     /// Inicializa com um snapshot fixo, sem tocar rede. Usado pelo render headless de
     /// verificacao (SnapshotRenderer) pra montar o PanelView num estado deterministico.
-    init(snapshot: UsageSnapshot) {
+    init(snapshot: UsageSnapshot, additionalProviderSnapshots: [ProviderUsageSnapshot] = []) {
         self.api = UsageAPI()
         self.cache = UsageCache()
         self.credentialsProvider = { KeychainReader.readCredentials() }
         self.snapshot = snapshot
+        self.providerSnapshots[.claude] = snapshot.providerSnapshot
+        for provider in additionalProviderSnapshots {
+            self.providerSnapshots[provider.id] = provider
+        }
+        restoreProviderPreferences()
+    }
+
+    func isProviderEnabled(_ id: AIProviderID) -> Bool {
+        enabledProviderIDs.contains(id)
+    }
+
+    func setProvider(_ id: AIProviderID, enabled: Bool) {
+        if enabled {
+            enabledProviderIDs.insert(id)
+        } else {
+            enabledProviderIDs.remove(id)
+            providerSnapshots.removeValue(forKey: id)
+            if selectedProviderID == id { selectedProviderID = .claude }
+        }
+        UserDefaults.standard.set(enabledProviderIDs.map(\.rawValue).sorted(), forKey: Self.enabledProvidersKey)
+        objectWillChange.send()
+        if enabled { Task { await refreshExternalProviders(force: true) } }
+    }
+
+    private func restoreProviderPreferences() {
+        if let raw = UserDefaults.standard.string(forKey: Self.selectedProviderKey),
+           let selected = AIProviderID(rawValue: raw) {
+            selectedProviderID = selected
+        }
+        if let saved = UserDefaults.standard.stringArray(forKey: Self.enabledProvidersKey) {
+            enabledProviderIDs = Set(saved.compactMap(AIProviderID.init(rawValue:)))
+            // Migração da integração removida Gemini CLI para o provider correto.
+            if saved.contains("gemini") { enabledProviderIDs.insert(.antigravity) }
+            enabledProviderIDs.insert(.claude)
+        }
+        migrateNewlyAddedProviders()
+    }
+
+    private static let knownProvidersKey = "wtf.lima.gauge.knownProviders"
+
+    /// Liga providers novos do produto (Grok, etc.) uma vez no upgrade, sem religar
+    /// o que o usuario desligou depois. Ver `migrateKnownProviders`.
+    private func migrateNewlyAddedProviders() {
+        let known = Set(UserDefaults.standard.stringArray(forKey: Self.knownProvidersKey) ?? [])
+        let result = migrateKnownProviders(enabled: enabledProviderIDs, known: known)
+        enabledProviderIDs = result.enabled
+        UserDefaults.standard.set(result.known.sorted(), forKey: Self.knownProvidersKey)
+        if result.changed || UserDefaults.standard.stringArray(forKey: Self.enabledProvidersKey) != enabledProviderIDs.map(\.rawValue).sorted() {
+            UserDefaults.standard.set(enabledProviderIDs.map(\.rawValue).sorted(), forKey: Self.enabledProvidersKey)
+        }
     }
 
     /// Dispara o primeiro refresh e o loop de ~60s (a rede em si e gated por TTL dentro do refresh).
@@ -109,6 +184,7 @@ final class UsageService: ObservableObject {
     /// painel ficava sem numero nenhum). O arquivo so' e' sobrescrito por um fetch que deu
     /// certo -- e enquanto isso ele segue servindo de fallback.
     func forceRefresh() async {
+        externalLastRefresh.removeAll()
         await refresh(force: true)
     }
 
@@ -129,6 +205,7 @@ final class UsageService: ObservableObject {
     }
 
     private func performRefresh(force: Bool = false) async {
+        async let externalRefresh: Void = refreshExternalProviders(force: false)
         // Independente do Keychain (fonte separada, ~/.claude.json): mostra a conta logada
         // mesmo que o token de usage esteja ausente/expirado.
         let account = currentAccountCached()
@@ -141,6 +218,8 @@ final class UsageService: ObservableObject {
         }).value else {
             snapshot = .initial
             snapshot.account = account
+            providerSnapshots[.claude] = snapshot.providerSnapshot
+            await externalRefresh
             return
         }
 
@@ -154,6 +233,8 @@ final class UsageService: ObservableObject {
                 state: outcome.expired ? .expired : .offline,
                 fetchedAt: nil, account: account
             )
+            providerSnapshots[.claude] = snapshot.providerSnapshot
+            await externalRefresh
             return
         }
 
@@ -165,18 +246,60 @@ final class UsageService: ObservableObject {
         let profile = await loadProfile(token: creds.accessToken, allowFetch: outcome.staleReason == nil)
         let plan = planLabel(tier: profile?.tier, fallback: creds.subscriptionType)
 
+        let gauges = resolveGauges(resp)
         snapshot = UsageSnapshot(
-            fiveHour: gauge(resp.fiveHour),
-            sevenDay: gauge(resp.sevenDay),
-            opus: gauge(resp.sevenDayOpus),
-            sonnet: gauge(resp.sevenDaySonnet),
+            fiveHour: gauges.fiveHour,
+            sevenDay: gauges.sevenDay,
+            opus: gauges.opus,
+            sonnet: gauges.sonnet,
             planLabel: plan,
             stale: outcome.staleReason,
             state: state,
             fetchedAt: Date(),
             account: account,
-            extraUsage: resp.extraUsage
+            extraUsage: resp.extraUsage,
+            scoped: gauges.scoped
         )
+        providerSnapshots[.claude] = snapshot.providerSnapshot
+        await externalRefresh
+    }
+
+    private func refreshExternalProviders(force: Bool) async {
+        if let externalInFlight {
+            if force { externalForcePending = true }
+            await externalInFlight.value
+            return
+        }
+        let task = Task { await performExternalRefresh(force: force) }
+        externalInFlight = task
+        await task.value
+        externalInFlight = nil
+        if externalForcePending {
+            externalForcePending = false
+            await refreshExternalProviders(force: true)
+        }
+    }
+
+    private func performExternalRefresh(force: Bool) async {
+        await withTaskGroup(of: ProviderUsageSnapshot?.self) { group in
+            for provider in externalProviders where enabledProviderIDs.contains(provider.id) {
+                if !force, let last = externalLastRefresh[provider.id], Date().timeIntervalSince(last) < Self.externalTTL {
+                    continue
+                }
+                group.addTask {
+                    return await provider.fetchUsage()
+                }
+            }
+            for await result in group {
+                if let result {
+                    providerSnapshots[result.id] = mergeExternalSnapshot(new: result, previous: providerSnapshots[result.id])
+                    externalLastRefresh[result.id] = Date()
+                }
+            }
+        }
+        if providerSnapshots[selectedProviderID] == nil {
+            selectedProviderID = .claude
+        }
     }
 
     // MARK: - Usage (cache + fetch + fallback)
@@ -257,14 +380,5 @@ final class UsageService: ObservableObject {
             return decoded
         }
         return nil
-    }
-
-    // MARK: - Mapeamento
-
-    private func gauge(_ node: UsageNode?) -> Gauge? {
-        guard let node, let utilization = node.utilization else { return nil }
-        // .toNearestOrEven casa com o round() do Python (round-half-to-even) do plugin de origem,
-        // senao um valor .5 exato (ex. 62.5) arredonda pra lados diferentes nos dois.
-        return Gauge(utilizationPct: Int(utilization.rounded(.toNearestOrEven)), resetsAt: parseISO8601(node.resetsAt))
     }
 }

@@ -6,9 +6,22 @@ func parseISO8601(_ iso: String?) -> Date? {
     let withFraction = ISO8601DateFormatter()
     withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     if let d = withFraction.date(from: iso) { return d }
+    // xAI manda microssegundos (6 casas); ISO8601DateFormatter so aceita milissegundos.
+    if let trimmed = trimISO8601Fraction(iso, to: 3),
+       let d = withFraction.date(from: trimmed) {
+        return d
+    }
     let plain = ISO8601DateFormatter()
     plain.formatOptions = [.withInternetDateTime]
     return plain.date(from: iso)
+}
+
+private func trimISO8601Fraction(_ iso: String, to digits: Int) -> String? {
+    guard let dot = iso.firstIndex(of: ".") else { return nil }
+    var end = iso.index(after: dot)
+    while end < iso.endIndex, iso[end].isNumber { end = iso.index(after: end) }
+    let fraction = iso[iso.index(after: dot)..<end].prefix(digits)
+    return String(iso[..<dot] + (fraction.isEmpty ? "" : "." + fraction) + iso[end...])
 }
 
 private let englishWeekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]

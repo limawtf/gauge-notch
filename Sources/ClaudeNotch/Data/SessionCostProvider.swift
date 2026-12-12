@@ -157,19 +157,22 @@ func runProcessCapturingStdout(_ process: Process, timeout: TimeInterval) -> Dat
     let drainQueue = DispatchQueue(label: "process.drain", attributes: .concurrent)
     let drainGroup = DispatchGroup()
     drainGroup.enter()
+    // `readToEnd()` (e nao `readDataToEndOfFile()`): quando o timeout fecha o handle com a
+    // leitura em curso, o antigo lanca NSFileHandleOperationException (ObjC, nao capturavel
+    // em Swift) e derruba o app inteiro. O novo devolve erro Swift, que vira "sem dado".
     drainQueue.async {
-        stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+        stdoutData = (try? stdoutPipe.fileHandleForReading.readToEnd()) ?? Data()
         drainGroup.leave()
     }
     drainGroup.enter()
     drainQueue.async {
-        _ = stderrPipe.fileHandleForReading.readDataToEndOfFile() // so drena, descarta
+        _ = try? stderrPipe.fileHandleForReading.readToEnd() // so drena, descarta
         drainGroup.leave()
     }
 
     let timedOut = drainGroup.wait(timeout: .now() + timeout) == .timedOut
     if timedOut {
-        // fecha os handles de leitura pra forcar os `readDataToEndOfFile()` das threads da
+        // fecha os handles de leitura pra forcar os `readToEnd()` das threads da
         // drainQueue a retornar (EOF) e liberar: `terminate()` so manda SIGTERM ao processo,
         // nao desbloqueia quem esta preso lendo o pipe. Sem isso, cada ccusage travado
         // vaza duas threads pra sempre (a cada refresh que expira).

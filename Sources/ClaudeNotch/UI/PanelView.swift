@@ -18,7 +18,12 @@ struct PanelView: View {
     /// accordion de uma sessao aberto sem precisar de mouse/click.
     var expandAgentId: String? = nil
 
+    /// Lista longa de quotas (Antigravity tem ~24 modelos): colapsada mostra so as
+    /// piores; "Ver mais" revela o resto sem empurrar o rodape pra fora da tela.
+    @State private var quotasExpanded = false
+
     private var snapshot: UsageSnapshot { service.snapshot }
+    private var providerSnapshot: ProviderUsageSnapshot { service.selectedProviderSnapshot }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -44,6 +49,9 @@ struct PanelView: View {
                 .fill(Theme.panelBackground)
         )
         .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+        .onChange(of: service.selectedProviderID) { _ in
+            quotasExpanded = false
+        }
     }
 
     // MARK: - Header
@@ -51,22 +59,40 @@ struct PanelView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Text("Claude")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.primaryText)
-                if !snapshot.planLabel.isEmpty {
+                Menu {
+                    ForEach(service.availableProviderSnapshots) { provider in
+                        Button {
+                            service.selectedProviderID = provider.id
+                        } label: {
+                            Text(provider.id == service.selectedProviderID ? "✓ \(provider.id.displayName)" : provider.id.displayName)
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        ProviderIcon(provider: providerSnapshot.id, color: Theme.primaryText, size: 13)
+                        Text(providerSnapshot.id.displayName)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.primaryText)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 7, weight: .bold))
+                            .foregroundStyle(Theme.tertiaryText)
+                    }
+                }
+                .menuIndicator(.hidden)
+                .buttonStyle(.plain)
+                if !providerSnapshot.planLabel.isEmpty {
                     Text("·")
                         .foregroundStyle(Theme.tertiaryText)
-                    Text(snapshot.planLabel)
+                    Text(providerSnapshot.planLabel)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.secondaryText)
                 }
                 Spacer()
-                if let stale = snapshot.stale {
+                if let stale = providerSnapshot.stale, providerSnapshot.state == .offline || !providerSnapshot.quotas.isEmpty {
                     // "cached" so' quando ha mesmo um valor cacheado pra mostrar; sem
                     // nenhum dado, o selo diz o MOTIVO (ex. "429 (busy)") em vez de fingir
-                    // que o painel esta servindo cache.
-                    Text(snapshot.hasAnyGauge ? "cached" : stale)
+                    // que o painel esta servindo cache. noToken/expired ja explicam no corpo.
+                    Text(providerSnapshot.fetchedAt != nil && !providerSnapshot.quotas.isEmpty ? "cached" : stale)
                         .font(.system(size: 9, weight: .semibold))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
@@ -75,7 +101,7 @@ struct PanelView: View {
                 }
             }
             // 3a informacao, discreta: a conta logada nao compete com os medidores.
-            if let email = snapshot.account.email, !email.isEmpty {
+            if let email = providerSnapshot.accountLabel, !email.isEmpty {
                 Text(email)
                     .font(.system(size: 9.5))
                     .foregroundStyle(Theme.tertiaryText)
@@ -91,13 +117,13 @@ struct PanelView: View {
 
     @ViewBuilder
     private var content: some View {
-        switch snapshot.state {
+        switch providerSnapshot.state {
         case .noToken:
-            statusMessage("Faca login no Claude Code")
+            statusMessage(providerStatusText(fallback: "Faca login no \(providerSnapshot.id.displayName) CLI"))
         case .expired:
-            statusMessage("Token expirado, abra o Claude Code")
+            statusMessage(providerStatusText(fallback: "Token expirado, abra o \(providerSnapshot.id.displayName) CLI"))
         case .offline, .ok:
-            gauges
+            providerGauges
         }
     }
 
@@ -129,12 +155,94 @@ struct PanelView: View {
         .padding(.bottom, 14)
     }
 
+    private var providerGauges: some View {
+        let quotas = providerSnapshot.quotas
+        let presentation = QuotaPresentation.visible(quotas, expanded: quotasExpanded)
+        let useFat = !quotasExpanded && presentation.shown.count <= QuotaPresentation.fatGaugeLimit
+        return VStack(alignment: .leading, spacing: useFat ? 14 : 8) {
+            if quotas.isEmpty {
+                statusMessage(emptyQuotaMessage)
+            } else if presentation.shown.isEmpty {
+                statusMessage("Sem cotas de modelo")
+            } else if useFat {
+                ForEach(Array(presentation.shown.enumerated()), id: \.element.id) { index, quota in
+                    GaugeRow(
+                        label: quota.label,
+                        gauge: Gauge(utilizationPct: quota.utilizationPct, resetsAt: quota.resetsAt),
+                        compact: index >= 2
+                    )
+                    if index == 1 && presentation.shown.count > 2 {
+                        Divider().overlay(Theme.divider)
+                    }
+                }
+                if presentation.hiddenCount > 0 {
+                    moreQuotasButton(count: presentation.hiddenCount)
+                }
+            } else {
+                quotaList(presentation)
+            }
+        }
+        .padding(.bottom, 14)
+    }
+
+    /// Provedor externo traz o motivo acionavel no `stale` (ex. "Grok deslogado, rode grok
+    /// login"). No Claude o stale e o codigo HTTP, entao fica a frase generica.
+    private func providerStatusText(fallback: String) -> String {
+        guard providerSnapshot.id != .claude, let stale = providerSnapshot.stale, !stale.isEmpty else { return fallback }
+        return stale
+    }
+
+    private var emptyQuotaMessage: String {
+        if let stale = providerSnapshot.stale, !stale.isEmpty { return stale }
+        if !providerSnapshot.planLabel.isEmpty { return "\(providerSnapshot.planLabel) ativo" }
+        return "Sem dados de uso ainda"
+    }
+
+    private func quotaList(_ presentation: (shown: [ProviderQuota], hiddenCount: Int)) -> some View {
+        VStack(alignment: .leading, spacing: quotasExpanded ? 6 : 8) {
+            ForEach(presentation.shown) { quota in
+                QuotaListRow(quota: quota, showBar: !quotasExpanded)
+            }
+            if !quotasExpanded && presentation.hiddenCount > 0 {
+                moreQuotasButton(count: presentation.hiddenCount)
+            }
+            if quotasExpanded {
+                if presentation.hiddenCount > 0 {
+                    Text("+\(presentation.hiddenCount) modelos")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Theme.tertiaryText)
+                }
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) { quotasExpanded = false }
+                } label: {
+                    Text("Ver menos")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.secondaryText)
+                }
+                .buttonStyle(.plain)
+                .arrowCursor()
+            }
+        }
+    }
+
+    private func moreQuotasButton(count: Int) -> some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.15)) { quotasExpanded = true }
+        } label: {
+            Text("Ver mais (\(count))")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Theme.secondaryText)
+        }
+        .buttonStyle(.plain)
+        .arrowCursor()
+    }
+
     // MARK: - Rodape
 
     private var footer: some View {
         HStack(spacing: 10) {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text(updatedAgoText(now: context.date))
+                Text(updatedAgoText(now: context.date, fetchedAt: providerSnapshot.fetchedAt))
                     .font(.system(size: 10))
                     .foregroundStyle(Theme.tertiaryText)
             }
@@ -151,6 +259,11 @@ struct PanelView: View {
             Menu {
                 Toggle("Avisar em uso alto (>90%)", isOn: $settings.peekEnabled)
                 Toggle("Mostrar uso no notch", isOn: $settings.showNotchUsage)
+                Divider()
+                Text("IAs monitoradas")
+                ForEach(AIProviderID.allCases.filter { $0 != .claude }) { provider in
+                    Toggle(provider.displayName, isOn: providerEnabledBinding(provider))
+                }
                 Divider()
                 Toggle("Sincronizar uso entre Macs", isOn: $settings.syncAcrossMacs)
                 if settings.syncAcrossMacs && !SyncFolder().isAvailable {
@@ -225,8 +338,15 @@ struct PanelView: View {
         )
     }
 
-    private func updatedAgoText(now: Date) -> String {
-        guard let fetchedAt = snapshot.fetchedAt else { return "sem dados ainda" }
+    private func providerEnabledBinding(_ provider: AIProviderID) -> Binding<Bool> {
+        Binding(
+            get: { service.isProviderEnabled(provider) },
+            set: { service.setProvider(provider, enabled: $0) }
+        )
+    }
+
+    private func updatedAgoText(now: Date, fetchedAt: Date?) -> String {
+        guard let fetchedAt else { return "sem dados ainda" }
         let seconds = max(0, Int(now.timeIntervalSince(fetchedAt)))
         if seconds < 60 { return "atualizado ha \(seconds)s" }
         return "atualizado ha \(seconds / 60)min"

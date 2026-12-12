@@ -111,19 +111,16 @@ enum SnapshotRenderer {
         let profileData = try? Data(contentsOf: dir.appendingPathComponent("profile.json"))
         let profile = profileData.flatMap { try? decoder.decode(ProfileResponse.self, from: $0) }
 
-        func gauge(_ node: UsageNode?) -> Gauge? {
-            guard let node, let util = node.utilization else { return nil }
-            return Gauge(utilizationPct: Int(util.rounded(.toNearestOrEven)),
-                         resetsAt: parseISO8601(node.resetsAt))
-        }
+        let gauges = resolveGauges(usage)
         return UsageSnapshot(
-            fiveHour: gauge(usage.fiveHour),
-            sevenDay: gauge(usage.sevenDay),
-            opus: gauge(usage.sevenDayOpus),
-            sonnet: gauge(usage.sevenDaySonnet),
+            fiveHour: gauges.fiveHour,
+            sevenDay: gauges.sevenDay,
+            opus: gauges.opus,
+            sonnet: gauges.sonnet,
             planLabel: planLabel(tier: profile?.tier, fallback: nil),
             stale: nil, state: .ok, fetchedAt: Date(),
-            account: AccountReader.currentAccount(), extraUsage: usage.extraUsage
+            account: AccountReader.currentAccount(), extraUsage: usage.extraUsage,
+            scoped: gauges.scoped
         )
     }
 
@@ -233,24 +230,48 @@ enum SnapshotRenderer {
             )
         }
 
-        // 4 casos: verde, vermelho (pior = semanal alto), offline/stale, sem token. Os 2
-        // ultimos TEM medidores no fiveHour/sevenDay mas o estado nao e .ok -- provam que
-        // `compactUsageStatus` ignora o numero e cai no dot cinza (spec: nunca numero errado).
-        let cases: [(String, UsageSnapshot)] = [
-            ("21% verde", snap(fiveHour: 21, sevenDay: 14, state: .ok)),
-            ("96% vermelho", snap(fiveHour: 41, sevenDay: 96, state: .ok)),
-            ("offline/stale", snap(fiveHour: 21, sevenDay: 14, state: .offline)),
-            ("sem token", snap(fiveHour: nil, sevenDay: nil, state: .noToken)),
+        // Casos: multi-IA, vermelho, zero (oculto), offline (cinza: tem medidor mas estado nao
+        // e .ok, entao nunca mostra numero velho) e login vencido (Kimi cinza, Grok sem login
+        // fora).
+        let cases: [(String, UsageSnapshot, [ProviderUsageSnapshot])] = [
+            ("multi-IA", snap(fiveHour: 21, sevenDay: 14, state: .ok), [
+                ProviderUsageSnapshot(id: .grok, planLabel: "SuperGrok", accountLabel: nil,
+                                      quotas: [ProviderQuota(id: "weekly", label: "Semanal", utilizationPct: 5, resetsAt: reset7d)],
+                                      state: .ok, stale: nil, fetchedAt: Date()),
+                ProviderUsageSnapshot(id: .codex, planLabel: "Plus", accountLabel: nil,
+                                      quotas: [ProviderQuota(id: "weekly", label: "Semanal", utilizationPct: 63, resetsAt: reset7d)],
+                                      state: .ok, stale: nil, fetchedAt: Date()),
+                ProviderUsageSnapshot(id: .antigravity, planLabel: "Pro", accountLabel: nil,
+                                      quotas: [ProviderQuota(id: "pro", label: "Gemini Pro", utilizationPct: 9, resetsAt: reset5h)],
+                                      state: .ok, stale: nil, fetchedAt: Date()),
+                ProviderUsageSnapshot(id: .kimi, planLabel: "Kimi Code", accountLabel: nil,
+                                      quotas: [ProviderQuota(id: "5h", label: "5h (sessao)", utilizationPct: 48, resetsAt: reset5h)],
+                                      state: .ok, stale: nil, fetchedAt: Date())
+            ]),
+            ("96% vermelho", snap(fiveHour: 41, sevenDay: 96, state: .ok), []),
+            ("zero: oculto", snap(fiveHour: 0, sevenDay: 0, state: .ok), []),
+            // Claude sem dado bom nao some mais (era o "Claude nem mostra" de dez/2026):
+            // vira icone cinza, sem numero. Login vencido de provedor externo tambem.
+            ("offline: cinza", snap(fiveHour: 21, sevenDay: 14, state: .offline), []),
+            ("login vencido", snap(fiveHour: 33, sevenDay: 12, state: .ok), [
+                ProviderUsageSnapshot(id: .kimi, planLabel: "", accountLabel: nil, quotas: [],
+                                      state: .expired, stale: "Token expirado, abra o kimi (ou /login)", fetchedAt: nil),
+                ProviderUsageSnapshot(id: .grok, planLabel: "", accountLabel: nil, quotas: [],
+                                      state: .noToken, stale: nil, fetchedAt: nil)
+            ]),
         ]
 
         let content = VStack(alignment: .leading, spacing: 16) {
-            ForEach(cases, id: \.0) { label, snapshot in
+            ForEach(cases, id: \.0) { label, snapshot, providers in
                 HStack(spacing: 14) {
                     Text(label)
                         .font(.system(size: 11))
                         .foregroundStyle(Color.white.opacity(0.5))
                         .frame(width: 96, alignment: .leading)
-                    CompactNotchUsageView(service: UsageService(snapshot: snapshot), openState: NotchOpenState())
+                    CompactNotchUsageView(
+                        service: UsageService(snapshot: snapshot, additionalProviderSnapshots: providers),
+                        openState: NotchOpenState()
+                    )
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black))

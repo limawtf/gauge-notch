@@ -7,7 +7,7 @@ let package = Package(
         .macOS(.v13)
     ],
     dependencies: [
-        .package(url: "https://github.com/MrKai77/DynamicNotchKit", exact: "1.1.0")
+        .package(path: "Vendor/DynamicNotchKit")
     ],
     targets: [
         .executableTarget(
@@ -15,7 +15,10 @@ let package = Package(
             dependencies: [
                 .product(name: "DynamicNotchKit", package: "DynamicNotchKit")
             ],
-            path: "Sources/ClaudeNotch"
+            path: "Sources/ClaudeNotch",
+            resources: [
+                .copy("Resources/ProviderIcons")
+            ]
         ),
         .testTarget(
             name: "ClaudeNotchTests",

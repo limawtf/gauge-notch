@@ -34,6 +34,8 @@ struct UsageSnapshot: Equatable {
     var fetchedAt: Date?
     var account: LoggedInAccount = .none
     var extraUsage: ExtraUsageNode?
+    /// Semanal por modelo vindo do `limits[]` (ex. "Semanal Fable"). Vazio no formato legado.
+    var scoped: [ScopedGauge] = []
 
     static let initial = UsageSnapshot(
         fiveHour: nil, sevenDay: nil, opus: nil, sonnet: nil,
@@ -43,7 +45,7 @@ struct UsageSnapshot: Equatable {
     /// True quando ha ao menos um medidor com numero (fresco ou de cache). False = o app
     /// esta cego (fetch falhou e nao ha cache), e a UI precisa dizer isso em vez de 0%.
     var hasAnyGauge: Bool {
-        fiveHour != nil || sevenDay != nil || opus != nil || sonnet != nil
+        fiveHour != nil || sevenDay != nil || opus != nil || sonnet != nil || !scoped.isEmpty
     }
 
     /// Pior percentual entre 5h e semanal (aciona o AlertPeek).

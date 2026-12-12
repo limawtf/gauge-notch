@@ -24,26 +24,26 @@ struct CompactNotchUsageView: View {
     }
 
     @ViewBuilder private var badge: some View {
-        let snap = service.snapshot
-        let ok = snap.state == .ok
-        let weeklyPct = ok ? snap.sevenDay?.utilizationPct : nil
-        let fivePct = ok ? snap.fiveHour?.utilizationPct : nil
-        // Icone tinge pelo limite SEMANAL (o "geral"); cai pro 5h se so tiver ele, senao cinza.
-        let iconColor = weeklyPct.map(Theme.color(forPct:))
-            ?? fivePct.map(Theme.color(forPct:))
-            ?? Theme.tertiaryText
+        let badges = compactBadges(service.availableProviderSnapshots)
 
-        HStack(spacing: 4) {
-            ClaudeMark()
-                .fill(iconColor)
-                .frame(width: 12, height: 12)
-            if let fivePct {
-                Text("\(fivePct)%")
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.color(forPct: fivePct))
+        HStack(spacing: 5) {
+            ForEach(badges) { badge in
+                HStack(spacing: 2.5) {
+                    if let pct = badge.pct {
+                        ProviderIcon(provider: badge.id, color: Theme.color(forPct: pct), size: 12)
+                        Text("\(pct)%")
+                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.color(forPct: pct))
+                    } else {
+                        ProviderIcon(provider: badge.id, color: Theme.secondaryText, size: 12)
+                            .accessibilityLabel("\(badge.id.displayName) sem dado")
+                    }
+                }
+                .fixedSize(horizontal: true, vertical: true)
             }
         }
+        .fixedSize(horizontal: true, vertical: true)
         .padding(.trailing, 3)
         .contentShape(Rectangle())
         .onTapGesture { onTap?() }
