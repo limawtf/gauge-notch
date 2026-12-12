@@ -8,5 +8,6 @@ Patches (so o necessario pra compilar com Command Line Tools, sem Xcode):
    `EnvironmentKey` explicito. O plugin `SwiftUIMacros` nao vem nas CLT.
 2. `Sources/DynamicNotchKit/Views/NotchShape.swift`: `#Preview` removido (`PreviewsMacros`).
 3. `Package.swift`: sem `swift-docc-plugin` e sem test target.
+4. `Sources/DynamicNotchKit/Documentation.docc` removido (DocC + intro.mp4 de 5 MB). Nao entra no build.
 
 Comportamento identico ao upstream. Pra atualizar: copiar `Sources/` da tag nova e reaplicar 1 e 2.
